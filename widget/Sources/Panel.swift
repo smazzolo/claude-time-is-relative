@@ -86,10 +86,12 @@ final class PanelController: NSObject, NSWindowDelegate {
         content.addSubview(grip)
 
         if #available(macOS 26.0, *) {
-            // Liquid Glass: the wallpaper shows through, lightly tinted so the text stays readable.
+            // Liquid Glass, the clear kind: the wallpaper shows through, veiled just enough for the
+            // small text to stay readable on a busy wallpaper.
             let glass = NSGlassEffectView()
+            glass.style = .clear
+            glass.tintColor = NSColor.windowBackgroundColor.withAlphaComponent(0.42)
             glass.cornerRadius = 20
-            glass.tintColor = NSColor.windowBackgroundColor.withAlphaComponent(0.18)
             content.autoresizingMask = [.width, .height]
             glass.contentView = content
             panel.contentView = glass
@@ -115,6 +117,9 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     func show() { panel.orderFront(nil) }
+
+    /// The panel is on a screen and at least partly visible, not covered by windows.
+    var isOnScreen: Bool { panel.isVisible && panel.occlusionState.contains(.visible) }
     func hide() { panel.orderOut(nil) }
 
     func pngForDebug() -> Data? {

@@ -15,13 +15,14 @@ Install it with `install.py` (it asks), or by hand:
 | `Sources/TaskStore.swift` | reading the live files, state and colour of each task, time formats |
 | `Sources/Views.swift` | bar, row, list and menu bar popover (SwiftUI) |
 | `Sources/Panel.swift` | the optional desktop panel: desktop level, drag, saved position |
-| `Sources/StatusItem.swift` | the menu bar item: the running task's time and estimate (a hand when a task waits for you, a tick and the tasks done in the last 30 minutes when nothing runs); the list opens on click or when the pointer rests on it |
+| `Sources/StatusItem.swift` | the menu bar item: a coloured box with prompts running, prompts finished and the time of the longest running one (a hand first when a task waits for you); the list opens on click or when the pointer rests on it |
 | `Sources/Prefs.swift` | preferences and open at login (`SMAppService`) |
-| `Sources/Notifier.swift` | notifications when a task finishes or waits for you, and the link to a session's chat (`claude://code/continue?session=local_…`) |
+| `Sources/Notifier.swift` | announcements when a task finishes or waits for you (with the widget in view, always or never): macOS notifications when allowed, else the app's own, since macOS refuses them to an app signed ad hoc; the link to a session's chat (`claude://code/continue?session=local_…`) |
+| `Sources/Celebration.swift` | the few seconds of animation on a row that has just finished, one per outcome: fireworks on the estimate, a rocket under the range, confetti within it, flames past it |
 | `Sources/main.swift` | start-up, snapshots, demo data |
 
 It reads Claude's ⏱ line from the transcript (`⏱ Estimated time with <model> <effort>: ~N min (likely X to Y min, <kind>)`, older lines too) and draws the range Claude declared. Before sharing your screen, turn on **Hide prompts and titles** in the menu: rows then show only the folder, and questions and job names are hidden.
 
-For tests and screenshots: `TaskETA.app/Contents/MacOS/TaskETA --snapshot out.png [--dark] [--demo]` renders the panel to a PNG (`--demo` uses example tasks), `--selftest` checks the parsers of the files it reads (CI runs it), and `TASKETA_DEBUG_DIR=/some/folder` makes the running app write its state there four times a second.
+For tests and screenshots: `TaskETA.app/Contents/MacOS/TaskETA --snapshot out.png [--dark] [--demo | --celebrate]` renders the panel to a PNG (`--demo` uses example tasks, `--celebrate` four finished ones caught in their animations), `--selftest` checks the parsers of the files it reads (CI runs it), and `TASKETA_DEBUG_DIR=/some/folder` makes the running app write its state there four times a second.
 
 To stop the live files without removing anything: `touch ~/.claude/task-eta/live.off`.

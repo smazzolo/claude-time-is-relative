@@ -20,6 +20,25 @@ enum LoginItem {
     }
 }
 
+/// When the app announces a finished task or one that waits for you.
+enum NotifyMode: String, CaseIterable, Identifiable {
+    /// Only while the widget is in view: the list open, or the desktop panel on a screen and not
+    /// covered by windows. You are watching it, waiting for the task.
+    case watching
+    case always
+    case never
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .watching: return "Con il widget a vista"
+        case .always: return "Sempre"
+        case .never: return "Mai"
+        }
+    }
+}
+
 final class Prefs: ObservableObject {
     @Published var panelVisible: Bool {
         didSet {
@@ -38,6 +57,10 @@ final class Prefs: ObservableObject {
     @Published var notifyWaiting: Bool {
         didSet { UserDefaults.standard.set(notifyWaiting, forKey: "notifyWaiting") }
     }
+    /// When to announce: while the widget is in view (the default), always, or never.
+    @Published var notifyMode: NotifyMode {
+        didSet { UserDefaults.standard.set(notifyMode.rawValue, forKey: "notifyMode") }
+    }
     @Published private(set) var loginOn = false
     @Published private(set) var loginNote: String?
     /// Set when macOS blocks the notifications.
@@ -50,6 +73,7 @@ final class Prefs: ObservableObject {
         hoverOpen = defaults.object(forKey: "hoverOpen") as? Bool ?? true
         notifyDone = defaults.object(forKey: "notifyDone") as? Bool ?? true
         notifyWaiting = defaults.object(forKey: "notifyWaiting") as? Bool ?? true
+        notifyMode = defaults.string(forKey: "notifyMode").flatMap(NotifyMode.init(rawValue:)) ?? .watching
         readLogin()
     }
 

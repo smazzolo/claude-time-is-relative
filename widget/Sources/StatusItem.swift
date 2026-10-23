@@ -12,7 +12,7 @@ final class StatusController: NSObject {
     private let store: TaskStore
     private let prefs: Prefs
     private var subscription: AnyCancellable?
-    private var shownSymbol = ""
+    private var shownBox: MenuBarBox?
     private var hoverTimer: Timer?
     private var leaveTimer: Timer?
     private var openedByHover = false
@@ -42,7 +42,10 @@ final class StatusController: NSObject {
         }
     }
 
-    var titleForDebug: String { "title='\(item.button?.attributedTitle.string ?? "")'" }
+    /// The list under the menu bar item is open.
+    var isListShown: Bool { popover.isShown }
+
+    var titleForDebug: String { "box='\(shownBox?.segments.map(\.text).joined(separator: " ") ?? "")'" }
 
     /// Opens the popover, saves a picture of it and closes it again (tests only).
     func dumpPopoverForDebug(to url: URL) {
@@ -124,56 +127,103 @@ final class StatusController: NSObject {
     private func refresh() {
         guard let button = item.button else { return }
         let now = store.now
-        let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
-        let title = NSMutableAttributedString()
-        func add(_ text: String, _ color: NSColor? = nil) {
-            var attrs: [NSAttributedString.Key: Any] = [.font: font]
-            if let color { attrs[.foregroundColor] = color }
-            title.append(NSAttributedString(string: text, attributes: attrs))
-        }
-        var tips: [String] = []
+        let visible = store.visible
+        let running = visible.filter { $0.state == .running || $0.state == .background }
+        let done = visible.filter { $0.state == .done }.count
         let waiting = store.waitingCount
-        if waiting > 0 {
-            setSymbol("hand.raised.fill", tint: .systemOrange)
-            add(" \(waiting)", .systemOrange)
-            tips.append(waiting == 1 ? "1 task ti aspetta" : "\(waiting) task ti aspettano")
+        let longest = running.max { $0.elapsed(at: now) < $1.elapsed(at: now) }
+
+        var segments: [MenuBarBox.Segment] = []
+        if waiting > 0 { segments.append(.init(symbol: "hand.raised.fill", text: "\(waiting)")) }
+        segments.append(.init(symbol: "play.fill", text: "\(running.count)"))
+        segments.append(.init(symbol: "checkmark", text: "\(done)"))
+        if let longest { segments.append(.init(symbol: "timer", text: clock(longest.elapsed(at: now)))) }
+
+        // The colour says how things go: orange when a task waits for you, else the pace of the
+        // longest running task, grey when nothing runs.
+        let pace: Pace? = waiting > 0 ? nil : longest.map { $0.pace(at: now) }
+        let box = MenuBarBox(segments: segments, pace: pace, waiting: waiting > 0, idle: running.isEmpty && waiting == 0)
+        if box != shownBox {
+            shownBox = box
+            button.image = box.image()
+            button.imagePosition = .imageOnly
+            button.title = ""
         }
-        if let active = store.active {
-            if waiting == 0 { setSymbol("timer", tint: nil) }
-            let elapsed = active.elapsed(at: now)
-            let over = active.overrun(at: now) != nil
-            add(" " + clock(elapsed), over ? active.pace(at: now).menuColor : nil)
-            if let est = active.estimateText { add(" / " + est) }
-            let others = store.runningCount - 1
-            if others > 0 { add("  +\(others)") }
-            var tip = "In corso: \(active.shownName(hidePrompts: store.hidePrompts)), \(clock(elapsed))"
-            if let est = active.estimateText { tip += " su \(est)" }
-            if let overText = active.overrunText(at: now) { tip += ", \(overText)" }
+
+        var tips = [running.count == 1 ? "1 prompt in corso" : "\(running.count) prompt in corso",
+                    done == 1 ? "1 finito nell'ultima ora" : "\(done) finiti nell'ultima ora"]
+        if waiting > 0 { tips.insert(waiting == 1 ? "1 ti aspetta" : "\(waiting) ti aspettano", at: 0) }
+        if let longest {
+            var tip = "Il più lungo: \(longest.shownName(hidePrompts: store.hidePrompts)), \(clock(longest.elapsed(at: now)))"
+            if let est = longest.estimateText { tip += " su \(est)" }
+            if let over = longest.overrunText(at: now) { tip += ", \(over)" }
             tips.append(tip)
-            if others > 0 { tips.append(others == 1 ? "Un altro task in corso" : "Altri \(others) task in corso") }
-        } else if waiting == 0 {
-            setSymbol("checkmark.circle", tint: nil)
-            let done = store.doneRecentlyCount
-            if done > 0 { add(" \(done)") }
-            tips.append(done == 1 ? "1 task finito negli ultimi 30 minuti"
-                        : "\(done) task finiti negli ultimi 30 minuti")
         }
-        button.attributedTitle = title
         button.toolTip = tips.joined(separator: "\n")
     }
+}
 
-    /// The item's symbol, replaced only when it changes.
-    private func setSymbol(_ name: String, tint: NSColor?) {
-        let key = name + (tint == nil ? "" : "+tint")
-        guard key != shownSymbol, let button = item.button else { return }
-        shownSymbol = key
-        var image = NSImage(systemSymbolName: name, accessibilityDescription: "Task di Claude Code")
-        if let tint {
-            image = image?.withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [tint]))
-            image?.isTemplate = false
-        } else {
-            image?.isTemplate = true
+/// The menu bar item: a coloured box with prompts running, prompts finished and the time of the
+/// longest running one ("▶ 3  ✓ 2  ⏱ 12m04s"), a hand first when a task waits for you.
+struct MenuBarBox: Equatable {
+    struct Segment: Equatable {
+        var symbol: String
+        var text: String
+    }
+
+    var segments: [Segment]
+    var pace: Pace?
+    var waiting: Bool
+    var idle: Bool
+
+    private var colors: (NSColor, NSColor) {
+        if waiting { return (NSColor(red: 1.00, green: 0.70, blue: 0.25, alpha: 1), .systemOrange) }
+        if idle { return (NSColor(white: 0.62, alpha: 1), NSColor(white: 0.48, alpha: 1)) }
+        switch pace {
+        case .green: return (NSColor(red: 0.30, green: 0.80, blue: 0.68, alpha: 1), NSColor(red: 0.16, green: 0.68, blue: 0.40, alpha: 1))
+        case .yellow: return (NSColor(red: 1.00, green: 0.80, blue: 0.35, alpha: 1), NSColor(red: 1.00, green: 0.58, blue: 0.10, alpha: 1))
+        case .red: return (NSColor(red: 1.00, green: 0.50, blue: 0.33, alpha: 1), NSColor(red: 0.90, green: 0.20, blue: 0.38, alpha: 1))
+        default: return (NSColor.controlAccentColor.withAlphaComponent(0.75), .controlAccentColor)
         }
-        button.image = image
+    }
+
+    private var ink: NSColor { pace == .yellow && !waiting ? NSColor.black.withAlphaComponent(0.8) : .white }
+
+    func image() -> NSImage {
+        let height: CGFloat = 18
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .bold)
+        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: ink]
+        let config = NSImage.SymbolConfiguration(pointSize: 9, weight: .heavy)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [ink]))
+        let parts = segments.map { seg -> (NSImage?, NSAttributedString) in
+            (NSImage(systemSymbolName: seg.symbol, accessibilityDescription: nil)?.withSymbolConfiguration(config),
+             NSAttributedString(string: seg.text, attributes: attrs))
+        }
+        let pad: CGFloat = 8, iconGap: CGFloat = 3, segmentGap: CGFloat = 9
+        var width = pad * 2 + segmentGap * CGFloat(max(0, parts.count - 1))
+        for (icon, text) in parts { width += (icon?.size.width ?? 0) + iconGap + ceil(text.size().width) }
+        let (light, deep) = colors
+        let image = NSImage(size: NSSize(width: ceil(width), height: height), flipped: false) { rect in
+            let shape = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: height / 2, yRadius: height / 2)
+            NSGradient(starting: light, ending: deep)?.draw(in: shape, angle: 0)
+            // Light from above, as on the bars.
+            NSGradient(starting: NSColor.white.withAlphaComponent(0.35), ending: NSColor.white.withAlphaComponent(0))?
+                .draw(in: shape, angle: -90)
+            var x = pad
+            for (icon, text) in parts {
+                if let icon {
+                    icon.draw(in: NSRect(x: x, y: (height - icon.size.height) / 2, width: icon.size.width,
+                                         height: icon.size.height))
+                    x += icon.size.width + iconGap
+                }
+                let size = text.size()
+                text.draw(at: NSPoint(x: x, y: (height - size.height) / 2))
+                x += ceil(size.width) + segmentGap
+            }
+            return true
+        }
+        image.isTemplate = false
+        image.accessibilityDescription = segments.map(\.text).joined(separator: " ")
+        return image
     }
 }

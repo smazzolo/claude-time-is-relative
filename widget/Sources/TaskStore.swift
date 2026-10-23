@@ -247,6 +247,13 @@ final class TaskStore: ObservableObject {
     @Published var expanded: Set<String> = []
     /// Finished tasks taken off the list (their keys), remembered for a day.
     @Published private(set) var dismissed: Set<String>
+    /// Rows celebrating a task that has just finished (task key -> celebration).
+    @Published var celebrations: [String: Celebration] = [:]
+    private var lastStates: [String: TaskState] = [:]
+    /// Finished tasks, celebrated once still finished at the next reload: a turn that ends with a
+    /// question shows up first as done, then as waiting, and that one is no win.
+    private var pendingCelebration: [String: Double] = [:]
+    private var statesPrimed = false
 
     static let pageSize = 5
 
@@ -357,6 +364,7 @@ final class TaskStore: ObservableObject {
             out.append(item)
         }
         items = out
+        updateCelebrations(out, now: now)
     }
 
     private func readTitles() {
@@ -466,6 +474,39 @@ final class TaskStore: ObservableObject {
     var active: TaskItem? {
         let all = visible
         return all.first { $0.state == .running } ?? all.first { $0.state == .background }
+    }
+
+    /// Starts the celebration of the tasks that have just finished, ends those that are over.
+    private func updateCelebrations(_ items: [TaskItem], now: Double) {
+        var states: [String: TaskState] = [:]
+        for item in items {
+            let key = item.key
+            let state = item.state
+            states[key] = state
+            if statesPrimed, state == .done, let before = lastStates[key], before != .done, before != .waiting {
+                pendingCelebration[key] = pendingCelebration[key] ?? now
+            }
+            if state == .done, let since = pendingCelebration[key], now - since >= 1.5,
+               let result = item.outcome(at: now) {
+                pendingCelebration[key] = nil
+                celebrations[key] = Celebration(outcome: result.outcome, start: Date().timeIntervalSince1970,
+                                                delta: result.delta, estimate: item.estimate ?? 0)
+            }
+        }
+        pendingCelebration = pendingCelebration.filter { states[$0.key] == .done }
+        let over = celebrations.filter { now - $0.value.start > Celebration.duration + 0.5 }
+        if !over.isEmpty { celebrations = celebrations.filter { over[$0.key] == nil } }
+        lastStates = states
+        statesPrimed = true
+    }
+
+    /// Celebrates the first rows, one outcome each (tests only).
+    func celebrateForDebug() {
+        let start = Date().timeIntervalSince1970
+        for (group, outcome) in zip(groups, Outcome.allCases) {
+            let delta: Double = [Outcome.exact: 4, .faster: -100, .onTime: 40, .slower: 600][outcome] ?? 0
+            celebrations[group.main.key] = Celebration(outcome: outcome, start: start, delta: delta, estimate: 120)
+        }
     }
 
     /// Takes a finished section off the list: its finished and stopped tasks, not a new one.

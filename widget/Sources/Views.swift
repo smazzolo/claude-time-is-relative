@@ -265,9 +265,17 @@ struct TaskRow: View {
                           ? "Modello presunto: la sessione non aveva ancora risposto" : "")
                 Spacer(minLength: 4)
                 if let note = note {
+                    let flagged = over && item.state != .stale
                     Text(note)
+                        .fontWeight(flagged || item.state == .waiting ? .medium : .regular)
                         .foregroundStyle(noteColor(pace: pace, over: over))
                         .truncationMode(.tail)
+                        // The overrun on a light pill: red and orange stay readable on any glass.
+                        .padding(.horizontal, flagged ? 6 : 0)
+                        .padding(.vertical, flagged ? 1 : 0)
+                        .background {
+                            if flagged { Capsule().fill(Color(nsColor: .windowBackgroundColor).opacity(0.75)) }
+                        }
                         .layoutPriority(1)
                         .help(note)
                 }
@@ -361,6 +369,11 @@ struct GroupView: View {
         VStack(alignment: .leading, spacing: 7) {
             TaskRow(item: group.main, now: store.now, hidePrompts: store.hidePrompts,
                     onClose: group.closable ? close : nil)
+                .overlay {
+                    if let celebration = store.celebrations[group.main.key] {
+                        CelebrationView(celebration: celebration).padding(-6)
+                    }
+                }
             if !group.earlier.isEmpty {
                 TextButton(title: earlierTitle(open), systemImage: open ? "chevron.down" : "chevron.right",
                            color: .secondary) {
@@ -591,9 +604,16 @@ struct SettingsMenu: View {
                 Toggle("Pannello sul desktop", isOn: $prefs.panelVisible)
                 Toggle("Apri la lista passando sul simbolo", isOn: $prefs.hoverOpen)
             }
-            Section("Notifiche") {
+            Section("Avvisi") {
+                Picker("Avvisi", selection: $prefs.notifyMode) {
+                    ForEach(NotifyMode.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
                 Toggle("Quando un task finisce", isOn: $prefs.notifyDone)
+                    .disabled(prefs.notifyMode == .never)
                 Toggle("Quando Claude ti aspetta", isOn: $prefs.notifyWaiting)
+                    .disabled(prefs.notifyMode == .never)
             }
             Section("Privacy") {
                 Toggle("Nascondi prompt e titoli (condivisione schermo)", isOn: $store.hidePrompts)

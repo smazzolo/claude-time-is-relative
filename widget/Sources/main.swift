@@ -10,6 +10,9 @@ import SwiftUI
 //   TaskETA --snapshot FILE.png [--dark] [--demo]   render the panel to a PNG, then exit
 //   TaskETA --selftest              check the parsers of files written by others, exit 0 if all pass
 //   TASKETA_DEBUG_DIR=DIR TaskETA    the app, also writing its state to DIR 4 times a second (for tests)
+//   TASKETA_DEBUG_REGULAR=1 TaskETA  the app with a Dock icon, for screen tools that list only regular apps
+//   TASKETA_DEBUG_TOAST=1 TaskETA    the app, showing one notification of each kind at start (the app's own)
+//   TASKETA_DEBUG_CELEBRATE=1 TaskETA the app, celebrating the first rows (one outcome each) every 5 seconds
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let store = TaskStore()
@@ -31,7 +34,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.panel = panel
         status = StatusController(store: store, prefs: prefs)
         notifier = Notifier(store: store, prefs: prefs)
+        notifier?.isWatched = { [weak self] in
+            (self?.status?.isListShown ?? false) || (self?.panel?.isOnScreen ?? false)
+        }
+        if ProcessInfo.processInfo.environment["TASKETA_DEBUG_TOAST"] != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.notifier?.showSamplesForDebug() }
+        }
         store.start()
+        if ProcessInfo.processInfo.environment["TASKETA_DEBUG_CELEBRATE"] != nil {
+            // Again every 5 seconds, so a screenshot taken any time catches one.
+            Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.store.celebrateForDebug() }
+        }
         if prefs.panelVisible { panel.show() }
         if let dir = ProcessInfo.processInfo.environment["TASKETA_DEBUG_DIR"] {
             let url = URL(fileURLWithPath: dir, isDirectory: true)
@@ -97,9 +110,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 @MainActor
 enum Snapshot {
-    static func render(to url: URL, dark: Bool, demo: Bool) -> Bool {
-        let store = demo ? TaskStore.demo() : TaskStore()
-        if !demo { store.reload() }
+    static func render(to url: URL, dark: Bool, demo: Bool, celebrate: Bool = false) -> Bool {
+        let store = celebrate ? TaskStore.celebrationDemo() : demo ? TaskStore.demo() : TaskStore()
+        if !demo && !celebrate { store.reload() }
         let view = PanelView(store: store)
             .background(dark ? Color(white: 0.16) : Color(white: 0.95))
             .environment(\.colorScheme, dark ? .dark : .light)
@@ -185,12 +198,47 @@ enum SelfTest {
         linked.appSession = "local_ab12"
         check(linked.chatURL?.absoluteString == "claude://code/continue?session=local_ab12", "chat link")
 
+        // The outcome of a finished task, one per celebration.
+        let outcomes = TaskStore.celebrationDemo().items.compactMap { $0.outcome(at: now)?.outcome }
+        check(outcomes == [.faster, .onTime, .exact, .slower], "outcomes \(outcomes)")
+        let slow = Celebration(outcome: .slower, start: now, delta: 610, estimate: 120)
+        check(slow.detail == "+10 min (×6,1)", "detail of a slow task: \(slow.detail)")
+        check(Celebration(outcome: .faster, start: now, delta: -100).detail == "−1m40s", "detail of a speedrun")
+
         print(failures.isEmpty ? "selftest ok" : "selftest failed: " + failures.joined(separator: "; "))
         return failures.isEmpty
     }
 }
 
 extension TaskStore {
+    /// Four tasks just finished, one per outcome, each caught in the middle of its celebration.
+    static func celebrationDemo() -> TaskStore {
+        let now = Date().timeIntervalSince1970
+        func done(_ id: String, _ prompt: String, est: Double, low: Double, high: Double, dur: Double,
+                  end: Double) -> TaskItem {
+            TaskItem(id: id, data: LiveTask(session: id, cwd: "acme-web", transcript: nil, prompt: prompt,
+                                            startTs: now - end - dur, model: "opus-5-5", effort: "high",
+                                            modelKnown: true, category: nil, estimateS: est,
+                                            estimateLabel: approxEstimate(est), lowS: low, highS: high,
+                                            estimateMin: nil, idleS: 0, status: "done", endTs: now - end,
+                                            durS: dur), quiet: nil)
+        }
+        let items = [
+            done("c1", "Rifai l'icona dell'app", est: 600, low: 300, high: 1200, dur: 160, end: 10),
+            done("c2", "Aggiungi i filtri alla tabella", est: 300, low: 180, high: 600, dur: 420, end: 20),
+            done("c3", "Correggi il bug del login", est: 240, low: 150, high: 400, dur: 236, end: 30),
+            done("c4", "Migra il database a Postgres", est: 120, low: 68, high: 150, dur: 730, end: 40),
+        ]
+        let store = TaskStore(demoItems: items, now: now)
+        let starts: [String: Double] = ["c1": 0.75, "c2": 1.1, "c3": 0.55, "c4": 1.2]
+        for item in items {
+            guard let result = item.outcome(at: now) else { continue }
+            store.celebrations[item.key] = Celebration(outcome: result.outcome, start: now - (starts[item.id] ?? 1),
+                                                       delta: result.delta, estimate: item.estimate ?? 0)
+        }
+        return store
+    }
+
     /// Sample tasks for the snapshot: one per colour of the bar, and a session with earlier requests.
     static func demo() -> TaskStore {
         let now = Date().timeIntervalSince1970
@@ -260,7 +308,7 @@ if let i = args.firstIndex(of: "--snapshot"), i + 1 < args.count {
     _ = NSApplication.shared
     let ok = MainActor.assumeIsolated {
         Snapshot.render(to: URL(fileURLWithPath: args[i + 1]), dark: args.contains("--dark"),
-                        demo: args.contains("--demo"))
+                        demo: args.contains("--demo"), celebrate: args.contains("--celebrate"))
     }
     exit(ok ? 0 : 1)
 }
@@ -268,5 +316,6 @@ if let i = args.firstIndex(of: "--snapshot"), i + 1 < args.count {
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
-app.setActivationPolicy(.accessory)
+// TASKETA_DEBUG_REGULAR: a Dock icon, so screen tools that list only regular apps can see the windows (tests only).
+app.setActivationPolicy(ProcessInfo.processInfo.environment["TASKETA_DEBUG_REGULAR"] != nil ? .regular : .accessory)
 app.run()
