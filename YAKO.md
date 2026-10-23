@@ -1,0 +1,64 @@
+# Yako v1
+
+La versione di task-eta usata da Starcks, sul branch `starcks`, partita dal commit `2fa316e` dell'originale (24 ottobre 2026). Il motore delle stime è quello di Dino, toccato solo per renderlo più veloce. Tutto il resto riguarda il widget (`widget/`).
+
+## Il widget
+
+**Interfaccia**
+- In italiano: "in corso", "ti aspetta", "fatto", "stima", "reale".
+- Una riga per sessione. Le richieste precedenti si aprono con un clic e sono unite da una linea.
+- Sforamento scritto chiaro ("+10 min oltre la stima (×6)", su una pillola leggibile) e righe diagonali sulla parte della barra oltre la stima.
+- Barre sfumate con un riflesso in alto. I trattini della stima non tagliano più il testo.
+- Pannello sulla scrivania in Liquid Glass trasparente (macOS 26), appena velato.
+- Clic sul titolo: apre la chat nell'app Claude (`claude://code/continue?session=local_…`).
+- "fatto" toglie dalla lista una sessione finita, con un suono.
+- Impostazioni dietro la rotellina, in tre gruppi: dove vederli, avvisi, privacy.
+
+**Barra dei menu**
+- Un box colorato con prompt in corso, prompt finiti nell'ultima ora e il tempo di quello che dura di più: "▶ 3  ✓ 2  ⏱ 12m04s".
+- Il colore segue il prompt più lungo: verde in tempo, arancio oltre la stima, rosso oltre la forbice, grigio quando non gira niente. Una manina arancio quando un task ti aspetta.
+- La tendina si apre anche lasciando il puntatore sul simbolo, si richiude quando ti allontani e scorre.
+
+**Animazioni di fine task** (3,5 secondi nella riga, solo il timbro con "Riduci movimento")
+
+| Esito | Animazione | Timbro |
+|---|---|---|
+| entro l'8% della stima | fuochi d'artificio | 🤌 Dai che ci siamo |
+| sotto la forbice | un razzo con scintille | 🦵 C'hai quella gamba lì |
+| dentro la forbice | coriandoli | 🎉 GG |
+| oltre la forbice | fiamme dal fondo | 🔥 This is fine, con di lato 🦖 Dino Gay |
+
+**Avvisi**
+- Quando un task finisce (con l'emoji dell'esito) e quando Claude ti aspetta. Si sceglie se riceverli con il widget a vista (la base), sempre o mai.
+- macOS rifiuta le notifiche di sistema a un'app firmata ad hoc, com'è questa quando la compili sul Mac. Per questo l'app mostra le sue: un riquadro di vetro in alto a destra che con un clic apre la chat. Usa quelle di macOS solo se le sono permesse.
+
+**Bug corretto**
+- Una sessione cancellata nell'app restava "in corso" all'infinito e faceva correre il tempo. Ora un task il cui transcript non esiste più sparisce dalla lista dopo due minuti.
+
+## Prestazioni
+
+Misure fatte su un Mac con macOS 26.4:
+
+| | prima | Yako v1 |
+|---|---|---|
+| CPU del widget, a riposo | 2–7,7% | 0,0–0,2% |
+| Memoria del widget | ~27 MB | ~20–30 MB |
+| Hook a ogni prompt | 0,17 s | ~0,13 s |
+
+- La tendina chiusa non si ricalcola più. Il pannello nascosto o coperto da finestre va in pausa su una copia ferma della lista.
+- Il pannello si ridimensiona solo quando cambia davvero il contenuto, non a ogni secondo.
+- L'orologio batte ogni secondo solo se un task è in corso, altrimenti ogni 15 secondi.
+- I file live e le sessioni dell'app si rileggono solo se sono cambiati. Le icone della barra dei menu si creano una volta sola.
+- Nell'hook, `guess_category` cerca le parole chiave in un insieme di prefissi invece di scorrere ogni parola: stesse categorie su tutti i task dell'indice, 4 volte più veloce.
+
+## Compilare e provare
+
+```bash
+./widget/build.sh
+./widget/build/TaskETA.app/Contents/MacOS/TaskETA --selftest
+./widget/build/TaskETA.app/Contents/MacOS/TaskETA --snapshot panel.png --dark --celebrate
+```
+
+Per installarla, copia `widget/build/TaskETA.app` in `~/Applications` (dopo aver chiuso quella in esecuzione) e aprila.
+
+Interruttori per i test: `TASKETA_DEBUG_REGULAR=1` (icona nel Dock, così gli strumenti che vedono solo le app normali possono fotografarla), `TASKETA_DEBUG_CELEBRATE=1` (le quattro animazioni ogni 5 secondi), `TASKETA_DEBUG_TOAST=1` (un avviso di ogni tipo all'avvio).

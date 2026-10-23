@@ -1713,18 +1713,23 @@ def load_labels():
     return {k: v for k, v in labels.items() if isinstance(v, str)} if isinstance(labels, dict) else {}
 
 
+# CAT_WORDS split once into the stems of the keyword* entries and the whole words.
+CAT_RULES = [(cat, [kw[:-1] for kw in kws if kw.endswith("*")], [kw for kw in kws if not kw.endswith("*")])
+             for cat, kws in CAT_WORDS.items()]
+
+
 def guess_category(task):
     """Keyword and tool rules, for tasks nobody labelled. None when nothing matches."""
     text = task.get("prompt", "").lower()
     words = tokens(text)
+    # Every beginning of every word, once: a keyword* matches when its stem is one of them. The hook
+    # runs this for every past task at each prompt, so no word-by-word scan per keyword.
+    starts = {w[:i] for w in words for i in range(len(w) + 1)}
     scores = Counter()
-    for cat, keywords in CAT_WORDS.items():
-        for kw in keywords:
-            if kw.endswith("*"):
-                if any(w.startswith(kw[:-1]) for w in words):
-                    scores[cat] += 1
-            elif kw in words:
-                scores[cat] += 1
+    for cat, stems, whole in CAT_RULES:
+        hits = sum(1 for stem in stems if stem in starts) + sum(1 for kw in whole if kw in words)
+        if hits:
+            scores[cat] += hits
     if any(ext in CODE_EXTS for ext in task.get("edit_exts") or {}):
         scores["coding"] += 2
     names = task.get("tool_names") or {}

@@ -65,14 +65,20 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     private let host: FirstClickHostingView<PanelView>
     private let grip: DragView
+    private let store: TaskStore
+    private let onClickFrames: ([CGRect]) -> Void
     private var subscription: AnyCancellable?
+    private var layoutKey = ""
+    /// While hidden or covered by windows the panel shows a still copy of the list: same rows and
+    /// same size, nothing to lay out every second.
+    private var paused = false
 
     init(store: TaskStore, onHide: @escaping () -> Void) {
         let grip = DragView(frame: .zero)
         self.grip = grip
-        host = FirstClickHostingView(rootView: PanelView(store: store, onClickFrames: { [weak grip] frames in
-            grip?.clickRects = frames
-        }))
+        self.store = store
+        onClickFrames = { [weak grip] frames in grip?.clickRects = frames }
+        host = FirstClickHostingView(rootView: PanelView(store: store, onClickFrames: onClickFrames))
         super.init()
         let content = NSView(frame: NSRect(x: 0, y: 0, width: 340, height: 80))
         host.sizingOptions = [.intrinsicContentSize] // fit() reads the content size from it
@@ -108,19 +114,47 @@ final class PanelController: NSObject, NSWindowDelegate {
         }
         panel.delegate = self
         place()
-        // Every change of the list (or tick of the clock): resize to the content, after SwiftUI
-        // has taken the change.
+        // Resize to the content when the list can change size, not at every tick of the clock:
+        // measuring the content is the costly part.
         subscription = store.objectWillChange.sink { [weak self] _ in
-            DispatchQueue.main.async { self?.fit() }
+            DispatchQueue.main.async { self?.fitIfNeeded() }
         }
+        NotificationCenter.default.addObserver(self, selector: #selector(occlusionChanged),
+                                               name: NSWindow.didChangeOcclusionStateNotification, object: panel)
         fit()
     }
 
-    func show() { panel.orderFront(nil) }
+    func show() {
+        panel.orderFront(nil)
+        updatePause()
+    }
 
     /// The panel is on a screen and at least partly visible, not covered by windows.
     var isOnScreen: Bool { panel.isVisible && panel.occlusionState.contains(.visible) }
-    func hide() { panel.orderOut(nil) }
+
+    func hide() {
+        panel.orderOut(nil)
+        updatePause()
+    }
+
+    @objc private func occlusionChanged() { updatePause() }
+
+    private func updatePause() {
+        let pause = !isOnScreen
+        guard pause != paused else { return }
+        paused = pause
+        host.rootView = PanelView(store: pause ? store.frozenCopy() : store, onClickFrames: onClickFrames)
+        if !pause { fit() }
+    }
+
+    /// What decides the panel's height: the rows, the sessions opened, the page, hidden prompts.
+    private func fitIfNeeded() {
+        let key = store.groups.map { "\($0.id):\($0.items.count):\($0.main.state == .waiting)" }.joined(separator: ",")
+            + "|\(store.expanded.sorted())|\(store.pageLimit)|\(store.hidePrompts)|\(store.hiddenAutomated > 0)"
+        guard key != layoutKey else { return }
+        layoutKey = key
+        fit()
+    }
 
     func pngForDebug() -> Data? {
         guard let view = host.superview ?? panel.contentView, // the glass itself is not captured
@@ -145,6 +179,7 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     /// Follow the content size, keeping the top left corner where the user put it.
     private func fit() {
+        guard !paused else { return }
         let size = host.intrinsicContentSize
         let s = NSSize(width: ceil(size.width), height: ceil(size.height))
         guard s.width > 0, s.height > 0, s != panel.frame.size else { return }

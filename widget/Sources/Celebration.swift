@@ -12,12 +12,15 @@ enum Outcome: CaseIterable {
         switch self {
         case .exact: return "🤌 Dai che ci siamo"
         case .faster: return "🦵 C'hai quella gamba lì"
-        case .onTime: return "🦖 Dino Gay"
+        case .onTime: return "🎉 GG"
         case .slower: return "🔥 This is fine"
         }
     }
 
     var emoji: String { String(stamp.prefix(1)) }
+
+    /// A smaller sticker on the side, a moment later: a comment, not the headline.
+    var aside: String? { self == .slower ? "🦖 Dino Gay" : nil }
 
     /// The colours of the particles and of the glow; the first is the main one.
     var palette: [Color] {
@@ -95,6 +98,13 @@ struct CelebrationView: View {
                         }
                     }
                     sticker(t: t).opacity(fade)
+                    if let aside = celebration.outcome.aside {
+                        asideSticker(aside, t: t)
+                            .opacity(fade)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                            .padding(.top, 6)
+                            .padding(.trailing, 12)
+                    }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
@@ -105,6 +115,22 @@ struct CelebrationView: View {
     /// Fades in fast, holds, fades out over the last half second.
     private func envelope(_ t: Double) -> Double {
         min(1, t / 0.15, (Celebration.duration - t) / 0.5)
+    }
+
+    /// Pops in 0.7 seconds after the main sticker, small and tilted the other way.
+    private func asideSticker(_ text: String, t: Double) -> some View {
+        let p = min(1, max(0, (t - 0.7) / 0.35))
+        let back = 1 + 2.70158 * pow(p - 1, 3) + 1.70158 * pow(p - 1, 2)
+        return Text(text)
+            .font(.system(size: 11, weight: .heavy, design: .rounded))
+            .foregroundStyle(Color.primary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(Color(nsColor: .windowBackgroundColor).opacity(0.9)))
+            .overlay(Capsule().strokeBorder(Color(red: 0.37, green: 0.80, blue: 0.45), lineWidth: 1.5))
+            .rotationEffect(.degrees(8))
+            .scaleEffect(p == 0 ? 0.01 : 0.3 + 0.7 * back)
+            .opacity(p == 0 ? 0 : 1)
     }
 
     /// The meme sticker: pops in with an overshoot, slightly tilted.

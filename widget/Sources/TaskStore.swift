@@ -52,6 +52,13 @@ struct LiveTask: Decodable {
     }
 }
 
+/// Size and modification date of a file: when they are the same, its content is too.
+func fileStamp(_ path: String) -> String {
+    guard let attrs = try? FileManager.default.attributesOfItem(atPath: path),
+          let date = attrs[.modificationDate] as? Date, let size = attrs[.size] as? NSNumber else { return "" }
+    return "\(size.intValue)@\(date.timeIntervalSince1970)"
+}
+
 /// The kinds of work task_eta.py estimates (KINDS there).
 let kindNames: Set<String> = ["quick", "medium", "long", "agents"]
 
@@ -231,12 +238,18 @@ func appSessionID(fromFileName name: String) -> String? {
 /// Reads the live folder every 2 seconds and ticks the clock every second. Besides the small
 /// live files it reads only the start of each running task's reply, once, for Claude's ⏱ line.
 final class TaskStore: ObservableObject {
-    @Published private(set) var items: [TaskItem] = []
-    @Published private(set) var now = Date().timeIntervalSince1970
+    @Published private(set) var items: [TaskItem] = [] { didSet { generation += 1 } }
+    @Published private(set) var now = Date().timeIntervalSince1970 { didSet { generation += 1 } }
+    /// Bumped whenever what `visible` depends on changes: the list is filtered and sorted once.
+    private var generation = 0
+    private var visibleCache: (generation: Int, items: [TaskItem]) = (-1, [])
     /// How many tasks the list shows: 5, then 5 more per click on "5 more".
     @Published var pageLimit = 5
     @Published var showAutomated: Bool {
-        didSet { UserDefaults.standard.set(showAutomated, forKey: "showAutomated") }
+        didSet {
+            UserDefaults.standard.set(showAutomated, forKey: "showAutomated")
+            generation += 1
+        }
     }
     /// Show the folder instead of prompts, session titles, questions and job names: the panel is on
     /// every Space and the menu can be open while the screen is shared.
@@ -246,7 +259,7 @@ final class TaskStore: ObservableObject {
     /// Sessions opened to show their earlier requests.
     @Published var expanded: Set<String> = []
     /// Finished tasks taken off the list (their keys), remembered for a day.
-    @Published private(set) var dismissed: Set<String>
+    @Published private(set) var dismissed: Set<String> { didSet { generation += 1 } }
     /// Rows celebrating a task that has just finished (task key -> celebration).
     @Published var celebrations: [String: Celebration] = [:]
     private var lastStates: [String: TaskState] = [:]
@@ -265,6 +278,10 @@ final class TaskStore: ObservableObject {
     private var scannedUpTo: [String: UInt64] = [:]    // task key -> transcript bytes already read
     private var titles: [String: AppSession] = [:]     // CLI session id -> the session in the app sidebar
     private var titlesReadAt: Double = 0
+    /// Live files already decoded, kept while their size and date do not change.
+    private var decodedFiles: [String: (stamp: String, task: LiveTask)] = [:]
+    /// The app's session files already read (path -> date, CLI session id, session).
+    private var sessionFiles: [String: (stamp: String, cli: String, session: AppSession)] = [:]
 
     /// The Claude app keeps one file per session, with the CLI session id and the title shown in
     /// its sidebar near the top: the first 4 KB of each are enough.
@@ -313,10 +330,13 @@ final class TaskStore: ObservableObject {
         self.timer = timer
     }
 
+    /// The clock moves every second only while a task runs (its time is on screen); otherwise every
+    /// 15 seconds is enough, for finished tasks to leave the list after an hour.
     private func tick() {
         ticks += 1
         if ticks % 2 == 0 { reload() }
-        now = Date().timeIntervalSince1970
+        let running = items.contains { $0.state == .running || $0.state == .background }
+        if running || ticks % 15 == 0 { now = Date().timeIntervalSince1970 }
     }
 
     func reload() {
@@ -330,17 +350,32 @@ final class TaskStore: ObservableObject {
         let now = Date().timeIntervalSince1970
         if now - titlesReadAt > 10 { readTitles(); titlesReadAt = now }
         var out: [TaskItem] = []
+        var seenFiles: Set<String> = []
+        defer { decodedFiles = decodedFiles.filter { seenFiles.contains($0.key) } }
         for name in names where name.hasSuffix(".json") && !name.hasPrefix(".") {
             let url = dir.appendingPathComponent(name)
-            guard isRegularFile(url.path), let raw = try? Data(contentsOf: url),
-                  let decoded = try? decoder.decode(LiveTask.self, from: raw),
-                  let task = decoded.sanitized() else { continue }
+            guard isRegularFile(url.path) else { continue }
+            let stamp = fileStamp(url.path)
+            let task: LiveTask
+            if let cached = decodedFiles[name], cached.stamp == stamp, !stamp.isEmpty {
+                task = cached.task
+            } else {
+                guard let raw = try? Data(contentsOf: url),
+                      let decoded = try? decoder.decode(LiveTask.self, from: raw),
+                      let fresh = decoded.sanitized() else { continue }
+                task = fresh
+                decodedFiles[name] = (stamp, fresh)
+            }
+            seenFiles.insert(name)
             var quiet: Double?
             if task.status != "done" {
                 if let path = task.transcript,
                    let attrs = try? fm.attributesOfItem(atPath: path),
                    let modified = attrs[.modificationDate] as? Date {
                     quiet = now - modified.timeIntervalSince1970
+                } else if let path = task.transcript, !path.isEmpty, now - task.startTs > 120,
+                          !fm.fileExists(atPath: path) {
+                    continue // the transcript is gone (the session was deleted): nothing left to follow
                 } else if now - task.startTs > 3 * 3600 {
                     quiet = now - task.startTs // no transcript to look at: give up after 3 hours
                 }
@@ -374,6 +409,8 @@ final class TaskStore: ObservableObject {
               let titleRe = try? NSRegularExpression(pattern: #""title"\s*:\s*("(?:[^"\\]|\\.)*")"#)
         else { return }
         var found: [String: AppSession] = [:]
+        var fresh: [String: (stamp: String, cli: String, session: AppSession)] = [:]
+        defer { sessionFiles = fresh }
         for account in accounts {
             let accountDir = TaskStore.appSessionsDir.appendingPathComponent(account)
             for org in (try? fm.contentsOfDirectory(atPath: accountDir.path)) ?? [] {
@@ -381,7 +418,14 @@ final class TaskStore: ObservableObject {
                 for name in (try? fm.contentsOfDirectory(atPath: orgDir.path)) ?? []
                 where name.hasPrefix("local_") && name.hasSuffix(".json") {
                     let path = orgDir.appendingPathComponent(name).path
-                    guard isRegularFile(path), let fh = FileHandle(forReadingAtPath: path) else { continue }
+                    guard isRegularFile(path) else { continue }
+                    let stamp = fileStamp(path)
+                    if let cached = sessionFiles[path], cached.stamp == stamp, !stamp.isEmpty {
+                        found[cached.cli] = cached.session
+                        fresh[path] = cached
+                        continue
+                    }
+                    guard let fh = FileHandle(forReadingAtPath: path) else { continue }
                     let head = fh.readData(ofLength: 4096)
                     try? fh.close()
                     guard let text = String(data: head, encoding: .utf8) ?? String(data: head.prefix(3000), encoding: .utf8)
@@ -392,8 +436,10 @@ final class TaskStore: ObservableObject {
                     let title = titleRe.firstMatch(in: text, range: range)
                         .flatMap { Range($0.range(at: 1), in: text) }
                         .flatMap { try? JSONDecoder().decode(String.self, from: Data(text[$0].utf8)) }
-                    found[String(text[cr])] = AppSession(title: title?.isEmpty == false ? title : nil,
-                                                         id: appSessionID(fromFileName: name))
+                    let session = AppSession(title: title?.isEmpty == false ? title : nil,
+                                             id: appSessionID(fromFileName: name))
+                    found[String(text[cr])] = session
+                    fresh[path] = (stamp, String(text[cr]), session)
                 }
             }
         }
@@ -446,12 +492,15 @@ final class TaskStore: ObservableObject {
     /// Needs you first, then running, in the background, stopped (newest first), finished last
     /// (last finished first).
     var visible: [TaskItem] {
-        items.filter { $0.visible(at: now) && (showAutomated || !$0.automated) && !dismissed.contains($0.key) }
+        if visibleCache.generation == generation { return visibleCache.items }
+        let list = items.filter { $0.visible(at: now) && (showAutomated || !$0.automated) && !dismissed.contains($0.key) }
             .sorted { a, b in
                 if a.state != b.state { return a.state.rawValue < b.state.rawValue }
                 if a.state == .done { return (a.data.endTs ?? 0) > (b.data.endTs ?? 0) }
                 return a.data.startTs > b.data.startTs
             }
+        visibleCache = (generation, list)
+        return list
     }
 
     var hiddenAutomated: Int {
@@ -474,6 +523,17 @@ final class TaskStore: ObservableObject {
     var active: TaskItem? {
         let all = visible
         return all.first { $0.state == .running } ?? all.first { $0.state == .background }
+    }
+
+    /// A still copy of the list, with the same rows and the same size, that never updates.
+    func frozenCopy() -> TaskStore {
+        let copy = TaskStore(demoItems: items, now: now)
+        copy.showAutomated = showAutomated
+        copy.hidePrompts = hidePrompts
+        copy.expanded = expanded
+        copy.pageLimit = pageLimit
+        copy.dismissed = dismissed
+        return copy
     }
 
     /// Starts the celebration of the tasks that have just finished, ends those that are over.

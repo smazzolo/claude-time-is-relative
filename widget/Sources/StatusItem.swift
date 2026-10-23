@@ -6,7 +6,7 @@ import SwiftUI
 /// past the estimate) and how many others run. A hand when a task waits for you. Otherwise a tick
 /// and the tasks finished in the last 30 minutes. A click opens the list; resting the pointer on
 /// the item opens it too, and it closes again when the pointer goes away.
-final class StatusController: NSObject {
+final class StatusController: NSObject, NSPopoverDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let popover = NSPopover()
     private let store: TaskStore
@@ -17,15 +17,19 @@ final class StatusController: NSObject {
     private var leaveTimer: Timer?
     private var openedByHover = false
     private var awayTicks = 0
+    private let host: NSHostingController<MenuView>
+    /// The list shows an empty store while closed: nothing to lay out every second.
+    private static let idleStore = TaskStore(demoItems: [], now: 0)
 
     init(store: TaskStore, prefs: Prefs) {
         self.store = store
         self.prefs = prefs
+        host = NSHostingController(rootView: MenuView(store: StatusController.idleStore, prefs: prefs))
         super.init()
-        let host = NSHostingController(rootView: MenuView(store: store, prefs: prefs))
         host.sizingOptions = .preferredContentSize
         popover.contentViewController = host
         popover.behavior = .transient
+        popover.delegate = self
         if let button = item.button {
             button.target = self
             button.action = #selector(toggle(_:))
@@ -37,7 +41,7 @@ final class StatusController: NSObject {
         // A click inside a list opened by hovering keeps it open, like one opened by a click.
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil,
                                                queue: .main) { [weak self] _ in self?.openedByHover = false }
-        subscription = store.$now.sink { [weak self] _ in
+        subscription = store.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async { self?.refresh() }
         }
     }
@@ -72,8 +76,18 @@ final class StatusController: NSObject {
         } else {
             openedByHover = false
             NSApp.activate(ignoringOtherApps: true)
-            popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+            showList(from: sender)
         }
+    }
+
+    private func showList(from button: NSStatusBarButton) {
+        host.rootView = MenuView(store: store, prefs: prefs)
+        host.view.layoutSubtreeIfNeeded()
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        host.rootView = MenuView(store: StatusController.idleStore, prefs: prefs)
     }
 
     // MARK: - opening on hover
@@ -96,7 +110,7 @@ final class StatusController: NSObject {
         guard let button = item.button, !popover.isShown else { return }
         openedByHover = true
         awayTicks = 0
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        showList(from: button)
         leaveTimer?.invalidate()
         let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in self?.checkPointer() }
         RunLoop.main.add(timer, forMode: .common)
@@ -187,6 +201,9 @@ struct MenuBarBox: Equatable {
         }
     }
 
+    /// The symbols, made once: looking them up every second was most of the item's cost.
+    private static var symbols: [String: NSImage] = [:]
+
     private var ink: NSColor { pace == .yellow && !waiting ? NSColor.black.withAlphaComponent(0.8) : .white }
 
     func image() -> NSImage {
@@ -196,8 +213,12 @@ struct MenuBarBox: Equatable {
         let config = NSImage.SymbolConfiguration(pointSize: 9, weight: .heavy)
             .applying(NSImage.SymbolConfiguration(paletteColors: [ink]))
         let parts = segments.map { seg -> (NSImage?, NSAttributedString) in
-            (NSImage(systemSymbolName: seg.symbol, accessibilityDescription: nil)?.withSymbolConfiguration(config),
-             NSAttributedString(string: seg.text, attributes: attrs))
+            let key = "\(seg.symbol)|\(ink == .white)"
+            if MenuBarBox.symbols[key] == nil {
+                MenuBarBox.symbols[key] = NSImage(systemSymbolName: seg.symbol, accessibilityDescription: nil)?
+                    .withSymbolConfiguration(config)
+            }
+            return (MenuBarBox.symbols[key], NSAttributedString(string: seg.text, attributes: attrs))
         }
         let pad: CGFloat = 8, iconGap: CGFloat = 3, segmentGap: CGFloat = 9
         var width = pad * 2 + segmentGap * CGFloat(max(0, parts.count - 1))
