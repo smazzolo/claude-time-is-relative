@@ -10,9 +10,9 @@ enum Outcome: CaseIterable {
     /// The sticker: one meme per outcome.
     var stamp: String {
         switch self {
-        case .exact: return "🤌 Perfetto"
-        case .faster: return "🚀 Speedrun"
-        case .onTime: return "🎉 GG"
+        case .exact: return "🤌 Dai che ci siamo"
+        case .faster: return "🦵 C'hai quella gamba lì"
+        case .onTime: return "🦖 Dino Gay"
         case .slower: return "🔥 This is fine"
         }
     }
@@ -72,9 +72,9 @@ struct Celebration {
     }
 }
 
-/// A few seconds over a row that has just finished, different for each outcome: fireworks and a
-/// chef's kiss right on the estimate, a rocket for a speedrun, confetti and a GG within the range,
-/// "this is fine" flames past it. Only the sticker when the Mac asks for reduced motion.
+/// A few seconds over a row that has just finished, different for each outcome: fireworks right on
+/// the estimate, a rocket under the range, confetti within it, "this is fine" flames past it, each
+/// with its sticker. Only the sticker when the Mac asks for reduced motion.
 struct CelebrationView: View {
     let celebration: Celebration
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
