@@ -37,17 +37,116 @@ enum Outcome: CaseIterable {
     }
 }
 
+/// How a real time went against an estimate and its likely range (seconds): the one rule for the
+/// celebrations and the dashboard.
+func outcomeOf(real: Double, estimate est: Double, range: (low: Double, high: Double)?) -> Outcome {
+    if abs(real - est) <= max(10, est * 0.08) { return .exact }
+    let r = range ?? (est * 0.7, est * 1.5)
+    if real < r.low { return .faster }
+    if real > r.high { return .slower }
+    return .onTime
+}
+
 extension TaskItem {
     /// How the task went, once finished, and by how much (seconds, positive when late).
     func outcome(at now: Double) -> (outcome: Outcome, delta: Double)? {
         guard let est = estimate, est > 0 else { return nil }
         let real = elapsed(at: now)
-        let delta = real - est
-        if abs(delta) <= max(10, est * 0.08) { return (.exact, delta) }
-        let r = range ?? (est * 0.7, est * 1.5)
-        if real < r.low { return (.faster, delta) }
-        if real > r.high { return (.slower, delta) }
-        return (.onTime, delta)
+        return (outcomeOf(real: real, estimate: est, range: range), real - est)
+    }
+}
+
+/// A fixed pseudo-random number in 0..<1 for item i: the same i and salt always give the same.
+func pseudoRandom(_ i: Int, _ salt: Double) -> Double {
+    let x = sin(Double(i) * 12.9898 + salt * 78.233) * 43758.5453
+    return x - x.rounded(.down)
+}
+
+/// A position bouncing between 0 and length: the path of something that moves straight and
+/// bounces off two walls.
+func bounce(_ p: Double, _ length: Double) -> Double {
+    guard length > 0 else { return 0 }
+    var m = p.truncatingRemainder(dividingBy: 2 * length)
+    if m < 0 { m += 2 * length }
+    return m <= length ? m : 2 * length - m
+}
+
+/// A blink of the short panel: green when a task finishes, orange when Claude waits for you.
+struct Flash: Equatable {
+    let waiting: Bool
+    let start: Double
+    static let duration: Double = 3.5
+}
+
+struct FlashView: View {
+    let flash: Flash
+
+    var body: some View {
+        TimelineView(.animation) { timeline in
+            let t = timeline.date.timeIntervalSince1970 - flash.start
+            if t >= 0 && t < Flash.duration {
+                let color = flash.waiting ? Color.orange : Pace.green.color
+                let pulse = 0.5 + 0.5 * cos(t * 2 * .pi * 1.6)   // about 5 blinks
+                let fade = min(1, (Flash.duration - t) / 0.8)
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(color.opacity(0.42 * pulse * fade))
+                    .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .strokeBorder(color.opacity(0.9 * pulse * fade), lineWidth: 2))
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// The easter egg of the dot next to "in corso": at the 10th click it shoots off, at the 69th
+/// come 69 dots, all bouncing around the list.
+struct DotBurst: Equatable {
+    let count: Int
+    let start: Double
+    static let duration: Double = 5
+}
+
+struct DotBurstView: View {
+    let burst: DotBurst
+
+    var body: some View {
+        TimelineView(.animation) { timeline in
+            let t = timeline.date.timeIntervalSince1970 - burst.start
+            if t >= 0 && t < DotBurst.duration {
+                Canvas { ctx, size in drawDots(&ctx, size: size, t: t) }
+                    .opacity(min(1, (DotBurst.duration - t) / 0.6))
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func drawDots(_ ctx: inout GraphicsContext, size: CGSize, t: Double) {
+        let colors = Outcome.allCases.flatMap { $0.palette } + [Pace.green.color]
+        let single = burst.count == 1
+        for i in 0..<burst.count {
+            let r = single ? 6 : 3.5 + pseudoRandom(i, 1) * 3.5
+            let angle = single ? 2.4 : pseudoRandom(i, 2) * 2 * .pi
+            let speed = single ? 430 : 170 + pseudoRandom(i, 3) * 230
+            let x0 = single ? size.width - 40 : r + pseudoRandom(i, 4) * (size.width - 2 * r)
+            let y0 = single ? 22 : r + pseudoRandom(i, 5) * (size.height - 2 * r)
+            func at(_ time: Double) -> CGPoint {
+                CGPoint(x: r + bounce(x0 - r + cos(angle) * speed * time, size.width - 2 * r),
+                        y: r + bounce(y0 - r + sin(angle) * speed * time, size.height - 2 * r))
+            }
+            let color = single ? Pace.green.color : colors[i % colors.count]
+            if single { // a trail behind the dot that shot off
+                for k in stride(from: 8, through: 1, by: -1) {
+                    let p = at(max(0, t - Double(k) * 0.018))
+                    let tr = r * (1 - Double(k) / 10)
+                    ctx.fill(Path(ellipseIn: CGRect(x: p.x - tr, y: p.y - tr, width: 2 * tr, height: 2 * tr)),
+                             with: .color(color.opacity(0.5 * (1 - Double(k) / 9))))
+                }
+            }
+            let p = at(t)
+            ctx.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)), with: .color(color))
+            ctx.fill(Path(ellipseIn: CGRect(x: p.x - r * 0.45, y: p.y - r * 0.6, width: r * 0.6, height: r * 0.5)),
+                     with: .color(.white.opacity(0.55)))
+        }
     }
 }
 

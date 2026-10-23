@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// One file of ~/.claude/task-eta/live/, written by the task-eta hooks (task_eta.py).
 struct LiveTask: Decodable {
@@ -260,6 +260,15 @@ final class TaskStore: ObservableObject {
     @Published var expanded: Set<String> = []
     /// Finished tasks taken off the list (their keys), remembered for a day.
     @Published private(set) var dismissed: Set<String> { didSet { generation += 1 } }
+    /// The desktop panel shows only the counts, no times: a click on its header switches.
+    @Published var compact: Bool {
+        didSet { if !demo { UserDefaults.standard.set(compact, forKey: "panelCompact") } }
+    }
+    /// The short panel blinks when a task finishes or starts waiting for you.
+    @Published private(set) var flash: Flash?
+    /// The easter egg of the dot next to "in corso": clicks so far, and the dots flying.
+    @Published private(set) var dotClicks = 0
+    @Published var dotBurst: DotBurst?
     /// Rows celebrating a task that has just finished (task key -> celebration).
     @Published var celebrations: [String: Celebration] = [:]
     private var lastStates: [String: TaskState] = [:]
@@ -306,6 +315,7 @@ final class TaskStore: ObservableObject {
         self.demo = false
         self.showAutomated = UserDefaults.standard.bool(forKey: "showAutomated")
         self.hidePrompts = UserDefaults.standard.bool(forKey: "hidePrompts")
+        self.compact = UserDefaults.standard.bool(forKey: "panelCompact")
         let cutoff = Date().timeIntervalSince1970 - 24 * 3600
         self.dismissed = Set((UserDefaults.standard.stringArray(forKey: "dismissed") ?? []).filter {
             (Double($0.split(separator: "|").last ?? "") ?? 0) > cutoff
@@ -317,6 +327,7 @@ final class TaskStore: ObservableObject {
         self.demo = true
         self.showAutomated = false
         self.hidePrompts = false
+        self.compact = false
         self.dismissed = []
         self.items = demoItems
         self.now = now
@@ -525,6 +536,31 @@ final class TaskStore: ObservableObject {
         return all.first { $0.state == .running } ?? all.first { $0.state == .background }
     }
 
+    /// Starts the short panel's blink, and ends it once over (so nothing animates after).
+    func blink(waiting: Bool) {
+        let f = Flash(waiting: waiting, start: Date().timeIntervalSince1970)
+        flash = f
+        DispatchQueue.main.asyncAfter(deadline: .now() + Flash.duration + 0.2) { [weak self] in
+            if self?.flash == f { self?.flash = nil }
+        }
+    }
+
+    /// A click on the dot: faster at every click, off it goes at the 10th, 69 of them at the 69th.
+    func tapDot() {
+        dotClicks += 1
+        guard dotClicks == 10 || dotClicks == 69 else { return }
+        let burst = DotBurst(count: dotClicks == 69 ? 69 : 1, start: Date().timeIntervalSince1970)
+        dotBurst = burst
+        NSSound(named: burst.count == 69 ? "Hero" : "Pop")?.play()
+        if dotClicks == 69 { dotClicks = 0 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + DotBurst.duration + 0.3) { [weak self] in
+            if self?.dotBurst == burst { self?.dotBurst = nil }
+        }
+    }
+
+    /// The Claude app's session for a CLI session id, as last read from the app's files.
+    func appSession(forCLI cli: String) -> AppSession? { titles[cli] }
+
     /// A still copy of the list, with the same rows and the same size, that never updates.
     func frozenCopy() -> TaskStore {
         let copy = TaskStore(demoItems: items, now: now)
@@ -533,6 +569,7 @@ final class TaskStore: ObservableObject {
         copy.expanded = expanded
         copy.pageLimit = pageLimit
         copy.dismissed = dismissed
+        copy.compact = compact
         return copy
     }
 
@@ -546,11 +583,16 @@ final class TaskStore: ObservableObject {
             if statesPrimed, state == .done, let before = lastStates[key], before != .done, before != .waiting {
                 pendingCelebration[key] = pendingCelebration[key] ?? now
             }
+            if statesPrimed, state == .waiting, let before = lastStates[key], before != .waiting,
+               showAutomated || !item.automated {
+                blink(waiting: true)
+            }
             if state == .done, let since = pendingCelebration[key], now - since >= 1.5,
                let result = item.outcome(at: now) {
                 pendingCelebration[key] = nil
                 celebrations[key] = Celebration(outcome: result.outcome, start: Date().timeIntervalSince1970,
                                                 delta: result.delta, estimate: item.estimate ?? 0)
+                if showAutomated || !item.automated { blink(waiting: false) }
             }
         }
         pendingCelebration = pendingCelebration.filter { states[$0.key] == .done }

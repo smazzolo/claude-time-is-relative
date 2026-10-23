@@ -31,8 +31,18 @@ final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
 /// Clicks on the buttons ("5 more", "Show less") go through to them.
 final class DragView: NSView {
     var onHide: (() -> Void)?
+    var onHeaderDoubleClick: (() -> Void)?
+    var onHeaderClick: (() -> Void)?
+    private var downPoint: NSPoint?
+    private var dragging = false
+    /// A single click waits for the double-click interval: a second click opens the dashboard instead.
+    private var pendingClick: DispatchWorkItem?
     /// Button frames from SwiftUI, origin at the top left of the panel.
     var clickRects: [CGRect] = []
+    /// The list's header, same origin: a double click there opens the dashboard.
+    var headerRect: CGRect = .zero
+    /// The view the trackpad and wheel scroll: the list under this drag layer.
+    weak var scrollTarget: NSView?
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         let p = convert(point, from: superview)
@@ -43,8 +53,48 @@ final class DragView: NSView {
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    private func inHeader(_ event: NSEvent) -> Bool {
+        let p = convert(event.locationInWindow, from: nil)
+        return headerRect.insetBy(dx: -4, dy: -4).contains(NSPoint(x: p.x, y: bounds.height - p.y))
+    }
+
+    /// A drag moves the panel; a click on the header switches it short or long; a double click there
+    /// opens the dashboard.
     override func mouseDown(with event: NSEvent) {
-        window?.performDrag(with: event)
+        dragging = false
+        downPoint = event.locationInWindow
+        if event.clickCount == 2, inHeader(event) {
+            pendingClick?.cancel()
+            pendingClick = nil
+            downPoint = nil
+            onHeaderDoubleClick?()
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard !dragging, let start = downPoint else { return }
+        if hypot(event.locationInWindow.x - start.x, event.locationInWindow.y - start.y) > 3 {
+            dragging = true
+            window?.performDrag(with: event)
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        defer { downPoint = nil }
+        guard !dragging, downPoint != nil, event.clickCount == 1, inHeader(event) else { return }
+        let work = DispatchWorkItem { [weak self] in self?.onHeaderClick?() }
+        pendingClick = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval, execute: work)
+    }
+
+    /// The layer catches the pointer for dragging; the scrolling goes to the list underneath.
+    override func scrollWheel(with event: NSEvent) {
+        guard let target = scrollTarget, let container = target.superview,
+              let hit = target.hitTest(container.convert(event.locationInWindow, from: nil)) else {
+            super.scrollWheel(with: event)
+            return
+        }
+        hit.scrollWheel(with: event)
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
@@ -67,6 +117,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     private let grip: DragView
     private let store: TaskStore
     private let onClickFrames: ([CGRect]) -> Void
+    private let onHeaderFrame: (CGRect) -> Void
     private var subscription: AnyCancellable?
     private var layoutKey = ""
     /// While hidden or covered by windows the panel shows a still copy of the list: same rows and
@@ -78,8 +129,15 @@ final class PanelController: NSObject, NSWindowDelegate {
         self.grip = grip
         self.store = store
         onClickFrames = { [weak grip] frames in grip?.clickRects = frames }
-        host = FirstClickHostingView(rootView: PanelView(store: store, onClickFrames: onClickFrames))
+        onHeaderFrame = { [weak grip] rect in grip?.headerRect = rect }
+        host = FirstClickHostingView(rootView: PanelView(store: store))
         super.init()
+        host.rootView = makeView(store)
+        grip.scrollTarget = host
+        grip.onHeaderDoubleClick = { DashboardController.shared.show() }
+        grip.onHeaderClick = { [weak store] in
+            withAnimation(.snappy(duration: 0.25)) { store?.compact.toggle() }
+        }
         let content = NSView(frame: NSRect(x: 0, y: 0, width: 340, height: 80))
         host.sizingOptions = [.intrinsicContentSize] // fit() reads the content size from it
         host.frame = content.bounds
@@ -92,12 +150,12 @@ final class PanelController: NSObject, NSWindowDelegate {
         content.addSubview(grip)
 
         if #available(macOS 26.0, *) {
-            // Liquid Glass, the clear kind: the wallpaper shows through, veiled just enough for the
-            // small text to stay readable on a busy wallpaper.
+            // Liquid Glass, the regular kind of the system's own widgets: bright and crisp, a hint
+            // of the wallpaper behind. The clear kind looked dull and grey on a busy wallpaper.
             let glass = NSGlassEffectView()
-            glass.style = .clear
-            glass.tintColor = NSColor.windowBackgroundColor.withAlphaComponent(0.42)
-            glass.cornerRadius = 20
+            glass.style = .regular
+            glass.tintColor = NSColor.windowBackgroundColor.withAlphaComponent(0.3)
+            glass.cornerRadius = 22
             content.autoresizingMask = [.width, .height]
             glass.contentView = content
             panel.contentView = glass
@@ -143,14 +201,20 @@ final class PanelController: NSObject, NSWindowDelegate {
         let pause = !isOnScreen
         guard pause != paused else { return }
         paused = pause
-        host.rootView = PanelView(store: pause ? store.frozenCopy() : store, onClickFrames: onClickFrames)
+        host.rootView = makeView(pause ? store.frozenCopy() : store)
         if !pause { fit() }
+    }
+
+    private func makeView(_ store: TaskStore) -> PanelView {
+        PanelView(store: store, onClickFrames: onClickFrames, onHeaderFrame: onHeaderFrame,
+                  onResize: { [weak self] in DispatchQueue.main.async { self?.fit() } })
     }
 
     /// What decides the panel's height: the rows, the sessions opened, the page, hidden prompts.
     private func fitIfNeeded() {
         let key = store.groups.map { "\($0.id):\($0.items.count):\($0.main.state == .waiting)" }.joined(separator: ",")
             + "|\(store.expanded.sorted())|\(store.pageLimit)|\(store.hidePrompts)|\(store.hiddenAutomated > 0)"
+            + "|\(store.compact)|\(store.compact ? "\(store.waitingCount)\(store.runningCount)\(store.visible.count)" : "")"
         guard key != layoutKey else { return }
         layoutKey = key
         fit()

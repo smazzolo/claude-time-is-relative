@@ -18,6 +18,7 @@ Install it with `install.py` (it asks), or by hand:
 | `Sources/StatusItem.swift` | the menu bar item: a coloured box with prompts running, prompts finished and the time of the longest running one (a hand first when a task waits for you); the list opens on click or when the pointer rests on it |
 | `Sources/Prefs.swift` | preferences and open at login (`SMAppService`) |
 | `Sources/Notifier.swift` | announcements when a task finishes or waits for you (with the widget in view, always or never): macOS notifications when allowed, else the app's own, since macOS refuses them to an app signed ad hoc; the link to a session's chat (`claude://code/continue?session=local_…`) |
+| `Sources/Dashboard.swift` | the dashboard window (history from task-eta's index, Swift Charts) and the settings window |
 | `Sources/Celebration.swift` | the few seconds of animation on a row that has just finished, one per outcome: fireworks on the estimate, a rocket under the range, confetti within it, flames past it |
 | `Sources/main.swift` | start-up, snapshots, demo data |
 

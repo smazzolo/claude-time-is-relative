@@ -140,6 +140,8 @@ struct Stripes: View {
 
 struct StateBadge: View {
     let item: TaskItem
+    var dotClicks = 0
+    var onDot: (() -> Void)? = nil
 
     var body: some View {
         Group {
@@ -147,7 +149,19 @@ struct StateBadge: View {
             case .waiting:
                 Label("ti aspetta", systemImage: "hand.raised.fill").foregroundStyle(Color.orange)
             case .running:
-                Label("in corso", systemImage: "circle.fill").foregroundStyle(Color.green)
+                // The dot is an easter egg: it pulses faster at every click (see TaskStore.tapDot).
+                let badge = HStack(spacing: 3) {
+                    Image(systemName: "circle.fill").imageScale(.small)
+                        .symbolEffect(.pulse, options: .repeating.speed(1 + Double(dotClicks) / 3), isActive: dotClicks > 0)
+                        .symbolEffect(.bounce, value: dotClicks)
+                    Text("in corso")
+                }
+                .foregroundStyle(Color.green)
+                if let onDot {
+                    badge.contentShape(Rectangle()).onTapGesture(perform: onDot).reportsClickFrame()
+                } else {
+                    badge
+                }
             case .background:
                 Label("in background", systemImage: "hourglass").foregroundStyle(Color.secondary)
             case .stale:
@@ -237,6 +251,8 @@ struct TaskRow: View {
     let now: Double
     var hidePrompts = false
     var onClose: (() -> Void)? = nil
+    var dotClicks = 0
+    var onDot: (() -> Void)? = nil
 
     var body: some View {
         let elapsed = item.elapsed(at: now)
@@ -250,7 +266,7 @@ struct TaskRow: View {
                 if let onClose, item.state == .done || item.state == .stale {
                     DoneButton(stale: item.state == .stale, action: onClose)
                 } else {
-                    StateBadge(item: item)
+                    StateBadge(item: item, dotClicks: dotClicks, onDot: onDot)
                 }
             }
             BarView(elapsed: elapsed, estimate: item.estimate, range: item.range, pace: pace,
@@ -368,7 +384,8 @@ struct GroupView: View {
         let waiting = group.main.state == .waiting
         VStack(alignment: .leading, spacing: 7) {
             TaskRow(item: group.main, now: store.now, hidePrompts: store.hidePrompts,
-                    onClose: group.closable ? close : nil)
+                    onClose: group.closable ? close : nil, dotClicks: store.dotClicks,
+                    onDot: { store.tapDot() })
                 .overlay {
                     if let celebration = store.celebrations[group.main.key] {
                         CelebrationView(celebration: celebration).padding(-6)
@@ -429,6 +446,15 @@ struct ClickFramesKey: PreferenceKey {
     static func reduce(value: inout [CGRect], nextValue: () -> [CGRect]) { value += nextValue() }
 }
 
+/// Where the list's header is in the panel: a double click there opens the dashboard.
+struct HeaderFrameKey: PreferenceKey {
+    static var defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next != .zero { value = next }
+    }
+}
+
 /// Height of the list, so the popover's scroll view is as tall as its content, up to a limit.
 struct ContentHeightKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
@@ -449,6 +475,8 @@ struct TaskList: View {
     @ObservedObject var store: TaskStore
     var scrolls = false
     var accessory: AnyView? = nil
+    /// Called when the list's height changes (the panel then fits its window to it).
+    var onHeightChange: () -> Void = {}
     @State private var contentHeight: CGFloat = 0
 
     static let maxScrollHeight: CGFloat = 470
@@ -471,19 +499,30 @@ struct TaskList: View {
                         })
                 }
                 .frame(height: min(max(contentHeight, 20), TaskList.maxScrollHeight))
-                .onPreferenceChange(ContentHeightKey.self) { contentHeight = $0 }
+                .onPreferenceChange(ContentHeightKey.self) {
+                    contentHeight = $0
+                    onHeightChange()
+                }
             } else {
                 rows(Array(groups.prefix(store.pageLimit)))
             }
             footer(total: groups.count)
         }
+        .overlay {
+            if let burst = store.dotBurst { DotBurstView(burst: burst).padding(-8) }
+        }
     }
 
     private var header: some View {
         HStack(spacing: 6) {
-            Image(systemName: "timer").font(.system(size: 11, weight: .semibold))
-            Text("Task di Claude Code").font(.system(size: 11.5, weight: .semibold))
-            Spacer()
+            HStack(spacing: 6) {
+                Image(systemName: "timer").font(.system(size: 11, weight: .semibold))
+                Text("Task di Claude Code").font(.system(size: 11.5, weight: .semibold))
+                Spacer()
+            }
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) { DashboardController.shared.show() }
+            .help("Doppio clic per la dashboard")
             if store.waitingCount > 0 {
                 Text("\(store.waitingCount) ti aspett\(store.waitingCount == 1 ? "a" : "ano")")
                     .font(.system(size: 10.5, weight: .semibold))
@@ -495,6 +534,9 @@ struct TaskList: View {
             if let accessory { accessory }
         }
         .foregroundStyle(.secondary)
+        .background(GeometryReader { g in
+            Color.clear.preference(key: HeaderFrameKey.self, value: g.frame(in: .named("panel")))
+        })
     }
 
     private func rows(_ groups: [TaskGroup]) -> some View {
@@ -562,14 +604,59 @@ struct TextButton: View {
 struct PanelView: View {
     @ObservedObject var store: TaskStore
     var onClickFrames: ([CGRect]) -> Void = { _ in }
+    var onHeaderFrame: (CGRect) -> Void = { _ in }
+    var onResize: () -> Void = {}
+    /// Snapshots draw no scroll view: they show the list 5 at a time instead.
+    var scrolls = true
 
+    /// Every session, in a list that scrolls (trackpad or wheel) past the panel's height; or, short,
+    /// only the counts.
     var body: some View {
-        TaskList(store: store)
-            .padding(16)
-            .frame(width: 350, alignment: .topLeading)
-            .fixedSize(horizontal: false, vertical: true)
+        Group {
+            if store.compact {
+                CompactPanel(store: store).fixedSize()
+            } else {
+                TaskList(store: store, scrolls: scrolls, onHeightChange: onResize)
+                    .padding(16)
+                    .frame(width: 350, alignment: .topLeading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
             .coordinateSpace(name: "panel")
             .onPreferenceChange(ClickFramesKey.self) { onClickFrames($0) }
+            .onPreferenceChange(HeaderFrameKey.self) { onHeaderFrame($0) }
+    }
+}
+
+/// The short panel: prompts waiting, running and finished, no times. It blinks when one finishes
+/// or starts waiting; a click opens the list again, a double click the dashboard.
+struct CompactPanel: View {
+    @ObservedObject var store: TaskStore
+
+    var body: some View {
+        let done = store.visible.filter { $0.state == .done }.count
+        HStack(spacing: 14) {
+            if store.waitingCount > 0 {
+                stat("hand.raised.fill", store.waitingCount, store.waitingCount == 1 ? "ti aspetta" : "ti aspettano", .orange)
+            }
+            stat("play.fill", store.runningCount, "in corso", Pace.green.color)
+            stat("checkmark", done, done == 1 ? "fatto" : "fatti", .secondary)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+        .background { if let flash = store.flash { FlashView(flash: flash) } }
+        .background(GeometryReader { g in
+            Color.clear.preference(key: HeaderFrameKey.self, value: g.frame(in: .named("panel")))
+        })
+        .help("Clic per la lista, doppio clic per la dashboard")
+    }
+
+    private func stat(_ symbol: String, _ n: Int, _ label: String, _ color: Color) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Image(systemName: symbol).font(.system(size: 11, weight: .heavy)).foregroundStyle(color)
+            Text("\(n)").font(.timer(17, .bold))
+            Text(label).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.secondary)
+        }
     }
 }
 
@@ -600,6 +687,9 @@ struct SettingsMenu: View {
 
     var body: some View {
         Menu {
+            Button("Apri la dashboard") { DashboardController.shared.show() }
+            Button("Impostazioni…") { SettingsController.shared.show() }
+            Divider()
             Section("Dove vederli") {
                 Toggle("Pannello sul desktop", isOn: $prefs.panelVisible)
                 Toggle("Apri la lista passando sul simbolo", isOn: $prefs.hoverOpen)

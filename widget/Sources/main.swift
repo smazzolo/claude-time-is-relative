@@ -34,6 +34,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.panel = panel
         status = StatusController(store: store, prefs: prefs)
         notifier = Notifier(store: store, prefs: prefs)
+        DashboardController.shared.store = store
+        SettingsController.shared.store = store
+        SettingsController.shared.prefs = prefs
+        NSApp.mainMenu = mainMenu()
         notifier?.isWatched = { [weak self] in
             (self?.status?.isListShown ?? false) || (self?.panel?.isOnScreen ?? false)
         }
@@ -71,6 +75,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// The menu bar while one of the app's windows is in front: the dashboard and the settings
+    /// are there too, and the Edit menu makes copy and paste work in the search field.
+    private func mainMenu() -> NSMenu {
+        let main = NSMenu()
+        func submenu(_ title: String, _ items: [NSMenuItem]) -> NSMenu {
+            let menu = NSMenu(title: title)
+            items.forEach(menu.addItem)
+            let holder = NSMenuItem()
+            holder.submenu = menu
+            main.addItem(holder)
+            return menu
+        }
+        func item(_ title: String, _ action: Selector, _ key: String, target: AnyObject? = nil) -> NSMenuItem {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            item.target = target
+            return item
+        }
+        _ = submenu("TaskETA", [
+            item("Apri la dashboard", #selector(openDashboard), "d", target: self),
+            item("Impostazioni…", #selector(openSettings), ",", target: self),
+            .separator(),
+            item("Nascondi TaskETA", #selector(NSApplication.hide(_:)), "h"),
+            item("Esci da TaskETA", #selector(NSApplication.terminate(_:)), "q"),
+        ])
+        _ = submenu("Modifica", [
+            item("Annulla", Selector(("undo:")), "z"),
+            item("Ripeti", Selector(("redo:")), "Z"),
+            .separator(),
+            item("Taglia", #selector(NSText.cut(_:)), "x"),
+            item("Copia", #selector(NSText.copy(_:)), "c"),
+            item("Incolla", #selector(NSText.paste(_:)), "v"),
+            item("Seleziona tutto", #selector(NSText.selectAll(_:)), "a"),
+        ])
+        NSApp.windowsMenu = submenu("Finestra", [
+            item("Riduci", #selector(NSWindow.performMiniaturize(_:)), "m"),
+            item("Chiudi", #selector(NSWindow.performClose(_:)), "w"),
+        ])
+        return main
+    }
+
+    @objc private func openDashboard() { DashboardController.shared.show() }
+    @objc private func openSettings() { SettingsController.shared.show() }
+
     /// flock on ~/.claude/task-eta/.tasketa.lock, kept for the life of the process (the system
     /// drops it when the app exits, even after a crash).
     private static var lockFD: Int32 = -1
@@ -96,6 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             "time \(Date().timeIntervalSince1970)",
             "menubar \(status.titleForDebug)",
             "panel visible=\(panel.panel.isVisible) level=\(panel.panel.level.rawValue) frame=\(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height))",
+            "celebrations \(store.celebrations.values.map { "\($0.outcome)" }.sorted())",
             "list shown=\(min(store.pageLimit, store.groups.count)) of \(store.groups.count) hidden_tests=\(store.hiddenAutomated)",
         ]
         for item in store.visible {
@@ -112,8 +160,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 enum Snapshot {
     static func render(to url: URL, dark: Bool, demo: Bool, celebrate: Bool = false) -> Bool {
         let store = celebrate ? TaskStore.celebrationDemo() : demo ? TaskStore.demo() : TaskStore()
+        if args.contains("--compact") {
+            store.compact = true
+            store.blink(waiting: false)
+        }
+        if args.contains("--burst") { store.dotBurst = DotBurst(count: 69, start: Date().timeIntervalSince1970 - 1.2) }
         if !demo && !celebrate { store.reload() }
-        let view = PanelView(store: store)
+        let view = PanelView(store: store, scrolls: false)
             .background(dark ? Color(white: 0.16) : Color(white: 0.95))
             .environment(\.colorScheme, dark ? .dark : .light)
         let renderer = ImageRenderer(content: view)
@@ -204,6 +257,34 @@ enum SelfTest {
         let slow = Celebration(outcome: .slower, start: now, delta: 610, estimate: 120)
         check(slow.detail == "+10 min (×6,1)", "detail of a slow task: \(slow.detail)")
         check(Celebration(outcome: .faster, start: now, delta: -100).detail == "−1m40s", "detail of a speedrun")
+
+        // The dots of the easter egg bounce off the walls and stay inside.
+        check(bounce(5, 10) == 5 && bounce(15, 10) == 5 && bounce(25, 10) == 5 && bounce(-3, 10) == 3, "bounce")
+        check((0..<500).allSatisfy { let b = bounce(Double($0) * 7.3 - 900, 40); return b >= 0 && b <= 40 }, "bounce stays inside")
+
+        // The dashboard's reading of the index: headless runs out, outcomes, the home folder.
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let sample: [String: Any] = ["version": 2, "tasks": [
+            "a": ["start_ts": now - 3600, "dur_s": 125, "estimate_min": 2, "est_range": [60, 300], "cwd": home,
+                  "model": "opus-5-5", "effort": "high", "prompt": "Sistema  il\nbug"],
+            "b": ["start_ts": now - 7200, "dur_s": 900, "estimate_min": 2, "est_range": [60, 300], "cwd": "/x/acme"],
+            "c": ["start_ts": now - 60, "dur_s": 30, "headless": true],
+            "d": ["start_ts": now - 30 * 86400, "dur_s": 40, "cwd": "/x/acme"],
+            "e": ["start_ts": Double.nan, "dur_s": 40]]]
+        let sampleURL = FileManager.default.temporaryDirectory.appendingPathComponent("tasketa-selftest-\(getpid()).json")
+        if let raw = try? JSONSerialization.data(withJSONObject: sample.mapValues { v -> Any in
+            guard let tasks = v as? [String: [String: Any]] else { return v }
+            return tasks.filter { ($0.value["start_ts"] as? Double)?.isNaN != true }
+        }) {
+            try? raw.write(to: sampleURL)
+            let past = PastTask.load(from: sampleURL)
+            try? FileManager.default.removeItem(at: sampleURL)
+            check(past.count == 3 && past.first?.id == "a", "index tasks read: \(past.map(\.id))")
+            check(past.first?.project == "Home" && past.first?.prompt == "Sistema il bug", "project and prompt")
+            check(past.first?.outcome == .exact && past.dropFirst().first?.outcome == .slower, "outcomes from the index")
+            let stats = DashStats(past)
+            check(stats.withEstimate == 2 && stats.inside == 1 && stats.bestStreak == 1, "dashboard stats")
+        }
 
         print(failures.isEmpty ? "selftest ok" : "selftest failed: " + failures.joined(separator: "; "))
         return failures.isEmpty
@@ -302,6 +383,25 @@ if let i = args.firstIndex(of: "--login"), i + 1 < args.count {
 }
 if args.contains("--selftest") {
     let ok = MainActor.assumeIsolated { SelfTest.run() }
+    exit(ok ? 0 : 1)
+}
+if let i = args.firstIndex(of: "--dashboard-snapshot"), i + 1 < args.count {
+    _ = NSApplication.shared
+    let ok = MainActor.assumeIsolated { () -> Bool in
+        let model = DashboardModel(indexURL: TaskStore.defaultDir.deletingLastPathComponent().appendingPathComponent("index.json"),
+                                   chatLink: { _ in nil })
+        model.historyLimit = 12
+        model.loadNow()
+        let view = DashboardContent(model: model).padding(20).frame(width: 980)
+            .background(args.contains("--dark") ? Color(white: 0.12) : Color(white: 0.96))
+            .environment(\.colorScheme, args.contains("--dark") ? .dark : .light)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 1.5
+        renderer.proposedSize = ProposedViewSize(width: 980, height: nil)
+        guard let cg = renderer.cgImage,
+              let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) else { return false }
+        return (try? png.write(to: URL(fileURLWithPath: args[i + 1]))) != nil
+    }
     exit(ok ? 0 : 1)
 }
 if let i = args.firstIndex(of: "--snapshot"), i + 1 < args.count {

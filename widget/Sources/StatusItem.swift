@@ -156,7 +156,15 @@ final class StatusController: NSObject, NSPopoverDelegate {
         // The colour says how things go: orange when a task waits for you, else the pace of the
         // longest running task, grey when nothing runs.
         let pace: Pace? = waiting > 0 ? nil : longest.map { $0.pace(at: now) }
-        let box = MenuBarBox(segments: segments, pace: pace, waiting: waiting > 0, idle: running.isEmpty && waiting == 0)
+        var box = MenuBarBox(segments: segments, pace: pace, waiting: waiting > 0, idle: running.isEmpty && waiting == 0)
+        // A task has just finished: for a few seconds the box is its sticker, in its colours. The
+        // menu bar is the one place always in sight; the row's animation needs the list open.
+        let wallTime = Date().timeIntervalSince1970
+        if let party = store.celebrations.values.filter({ wallTime - $0.start < Celebration.duration + 0.5 })
+            .max(by: { $0.start < $1.start }) {
+            box = MenuBarBox(segments: [.init(symbol: "", text: party.outcome.stamp + "  " + party.detail)],
+                             pace: nil, waiting: false, idle: false, outcome: party.outcome)
+        }
         if box != shownBox {
             shownBox = box
             button.image = box.image()
@@ -189,8 +197,11 @@ struct MenuBarBox: Equatable {
     var pace: Pace?
     var waiting: Bool
     var idle: Bool
+    /// A celebration: the box takes the outcome's colours.
+    var outcome: Outcome? = nil
 
     private var colors: (NSColor, NSColor) {
+        if let outcome { return (NSColor(outcome.palette[0]), NSColor(outcome.palette[1 % outcome.palette.count])) }
         if waiting { return (NSColor(red: 1.00, green: 0.70, blue: 0.25, alpha: 1), .systemOrange) }
         if idle { return (NSColor(white: 0.62, alpha: 1), NSColor(white: 0.48, alpha: 1)) }
         switch pace {

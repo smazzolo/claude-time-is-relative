@@ -1,3 +1,22 @@
+# Yako v2
+
+Aggiunte del 24 ottobre 2026, sopra Yako v1 (tag `yako-v2`).
+
+- **Dashboard.** Una finestra con la storia di tutti i task dell'indice di task-eta:
+  - in cima, task, ore, stime azzeccate e serie migliore;
+  - gli esiti con i timbri e stima contro tempo reale (scala logaritmica);
+  - ore per giorno, tempo per progetto e per modello;
+  - la mappa di giorni e orari;
+  - lo storico con la ricerca e il link alla chat.
+
+  Si sceglie il periodo: 7 giorni, 30 giorni o tutto. Si apre col doppio clic sull'intestazione del pannello o della tendina, dalla rotellina e dal menu TaskETA (⌘D). Legge l'indice solo quando la apri e lo libera quando la chiudi.
+- **Impostazioni** in una finestra loro, dal menu TaskETA (⌘,), dalla rotellina e dalla dashboard. Il menu ha anche Modifica (copia e incolla) e Finestra.
+- **Il pannello scorre** con trackpad e rotella e mostra tutte le sessioni dell'ultima ora. Non c'è più "Altri 5".
+- **Pannello corto.** Un clic sull'intestazione lo riduce a "▶ in corso  ✓ fatti" (più la manina se un task ti aspetta), senza tempi; un altro clic lo riapre. Lampeggia di verde quando un task finisce e di arancio quando Claude ti aspetta.
+- **La festa anche nella barra dei menu.** Per qualche secondo il box diventa il timbro dell'esito ("🤌 Dai che ci siamo  stima centrata"), perché l'animazione nella riga si vede solo con la lista a vista.
+- **Easter egg.** Il pallino di "in corso" è cliccabile e pulsa più veloce a ogni clic. Al 10° schizza e rimbalza per tutto il box; al 69° partono 69 pallini.
+- **Vetro "regular" per il pannello:** più luminoso. Il "clear" sembrava spento.
+
 # Yako v1
 
 La versione di task-eta usata da Starcks, sul branch `starcks`, partita dal commit `2fa316e` dell'originale (24 ottobre 2026). Il motore delle stime è quello di Dino, toccato solo per renderlo più veloce. Tutto il resto riguarda il widget (`widget/`).
