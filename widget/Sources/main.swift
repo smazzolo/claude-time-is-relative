@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let prefs = Prefs()
     private var panel: PanelController?
     private var status: StatusController?
+    private var notifier: Notifier?
     private var debugTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -29,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         prefs.onPanel = { visible in visible ? panel.show() : panel.hide() }
         self.panel = panel
         status = StatusController(store: store, prefs: prefs)
+        notifier = Notifier(store: store, prefs: prefs)
         store.start()
         if prefs.panelVisible { panel.show() }
         if let dir = ProcessInfo.processInfo.environment["TASKETA_DEBUG_DIR"] {
@@ -81,7 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             "time \(Date().timeIntervalSince1970)",
             "menubar \(status.titleForDebug)",
             "panel visible=\(panel.panel.isVisible) level=\(panel.panel.level.rawValue) frame=\(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height))",
-            "list shown=\(min(store.pageLimit, store.visible.count)) of \(store.visible.count) hidden_tests=\(store.hiddenAutomated)",
+            "list shown=\(min(store.pageLimit, store.groups.count)) of \(store.groups.count) hidden_tests=\(store.hiddenAutomated)",
         ]
         for item in store.visible {
             let est = item.estimate.map { clock($0) } ?? "-"
@@ -158,52 +160,85 @@ enum SelfTest {
         let hidden = item.shownName(hidePrompts: true)
         check(hidden == "Task in acme" && !hidden.contains("secret") && !hidden.contains("Client"), "hidden name")
 
+        // Past the estimate: how far and how many times, in Italian.
+        check(overText(40) == "+40s" && overText(610) == "+10 min", "overrun text")
+        check(timesText(2.5) == "×2,5" && timesText(6.04) == "×6" && timesText(12.3) == "×12", "times text")
+        var late = task
+        late.estimateS = 30
+        let lateItem = TaskItem(id: "l", data: late, quiet: 1)
+        check(lateItem.overrunText(at: now) == "+1 min oltre la stima (×3,3)", "overrun of a late task")
+        check(TaskItem(id: "t", data: task, quiet: 1).overrun(at: now) != nil, "task past its estimate")
+
+        // One group per session, the current task first.
+        let demo = TaskStore.demo()
+        let groups = demo.groups
+        check(groups.count == Set(groups.map(\.id)).count, "one group per session")
+        check(groups.contains { $0.items.count == 3 && $0.main.state == .running }, "a session with earlier requests")
+
+        // The chat link: only plausible ids of the Claude app.
+        check(appSessionID(fromFileName: "local_ab12-cd34.json") == "local_ab12-cd34", "app session id")
+        for bad in ["local_.json", "local_a b.json", "local_a&x=1.json", "other_ab.json", "local_ab.txt",
+                    "local_" + String(repeating: "a", count: 65) + ".json"] {
+            check(appSessionID(fromFileName: bad) == nil, "app session id \(bad)")
+        }
+        var linked = TaskItem(id: "c", data: task, quiet: 1)
+        linked.appSession = "local_ab12"
+        check(linked.chatURL?.absoluteString == "claude://code/continue?session=local_ab12", "chat link")
+
         print(failures.isEmpty ? "selftest ok" : "selftest failed: " + failures.joined(separator: "; "))
         return failures.isEmpty
     }
 }
 
 extension TaskStore {
-    /// Sample tasks for the snapshot: one per colour of the bar.
+    /// Sample tasks for the snapshot: one per colour of the bar, and a session with earlier requests.
     static func demo() -> TaskStore {
         let now = Date().timeIntervalSince1970
         func task(_ prompt: String, _ cwd: String, _ model: String, _ effort: String, start: Double,
                   est: Double?, low: Double?, high: Double?, status: String = "running",
-                  dur: Double? = nil, end: Double? = nil, declared: Double? = nil) -> LiveTask {
-            LiveTask(session: nil, cwd: cwd, transcript: nil, prompt: prompt, startTs: now - start,
+                  dur: Double? = nil, end: Double? = nil, declared: Double? = nil, session: String) -> LiveTask {
+            LiveTask(session: session, cwd: cwd, transcript: nil, prompt: prompt, startTs: now - start,
                      model: model, effort: effort, modelKnown: true, category: nil, estimateS: est,
                      estimateLabel: est.map(approxEstimate), lowS: low, highS: high, estimateMin: declared,
                      idleS: 0, status: status, endTs: end.map { now - $0 }, durS: dur)
         }
         let items = [
-            TaskItem(id: "a", data: task("Add dark mode to the settings page", "acme-web", "opus-5-5", "high",
-                                         start: 75, est: 120, low: 68, high: 150), quiet: 4),
-            TaskItem(id: "b", data: task("Fix the flaky login test", "acme-api", "sonnet-5-5", "medium",
-                                         start: 170, est: 140, low: 90, high: 260), quiet: 10),
-            TaskItem(id: "c", data: task("Research three note-taking apps and compare them", "notes",
-                                         "opus-5-5", "xhigh", start: 1500, est: 600, low: 300, high: 1200),
-                     quiet: 20),
-            TaskItem(id: "d", data: task("Convert the photos folder to WebP", "photos", "opus-5-5", "high",
-                                         start: 2400, est: 300, low: 180, high: 600), quiet: 1250),
-            TaskItem(id: "e", data: task("Write the release notes for v2.1", "acme-web", "opus-5-5", "high",
+            TaskItem(id: "a", data: task("Aggiungi il tema scuro alla pagina impostazioni", "acme-web", "opus-5-5",
+                                         "high", start: 75, est: 120, low: 68, high: 150, session: "s1"), quiet: 4),
+            TaskItem(id: "a2", data: task("Sistema il colore dei bottoni", "acme-web", "opus-5-5", "high",
+                                          start: 700, est: 60, low: 40, high: 90, status: "done", dur: 150,
+                                          end: 540, declared: 1, session: "s1"), quiet: nil),
+            TaskItem(id: "a3", data: task("Rinomina i componenti del form", "acme-web", "opus-5-5", "high",
+                                          start: 1100, est: 90, low: 50, high: 150, status: "done", dur: 55,
+                                          end: 1040, declared: 2, session: "s1"), quiet: nil),
+            TaskItem(id: "b", data: task("Correggi il test di login instabile", "acme-api", "sonnet-5-5", "medium",
+                                         start: 170, est: 140, low: 90, high: 260, session: "s2"), quiet: 10),
+            TaskItem(id: "c", data: task("Confronta tre app per prendere appunti", "notes", "opus-5-5", "xhigh",
+                                         start: 1500, est: 600, low: 300, high: 1200, session: "s3"), quiet: 20),
+            TaskItem(id: "d", data: task("Converti la cartella delle foto in WebP", "photos", "opus-5-5", "high",
+                                         start: 2400, est: 300, low: 180, high: 600, session: "s4"), quiet: 1250),
+            TaskItem(id: "e", data: task("Scrivi le note di rilascio della v2.1", "acme-web", "opus-5-5", "high",
                                          start: 900, est: 60, low: 40, high: 90, status: "done", dur: 130,
-                                         end: 600, declared: 1), quiet: nil),
-            TaskItem(id: "f", data: task("Draw a simple logo for the newsletter", "newsletter", "opus-5-5",
+                                         end: 600, declared: 1, session: "s5"), quiet: nil),
+            TaskItem(id: "f", data: task("Disegna un logo semplice per la newsletter", "newsletter", "opus-5-5",
                                          "xhigh", start: 400, est: 240, low: 150, high: 400, status: "done",
-                                         dur: 95, end: 300, declared: 4), quiet: nil,
+                                         dur: 95, end: 300, declared: 4, session: "s6"), quiet: nil,
                      input: InputMarker(kind: "reply", detail: "", ts: now - 300)),
             TaskItem(id: "g", data: {
-                var t = task("Run the test suite on three Python versions", "acme-api", "opus-5-5", "high",
-                             start: 1300, est: 1200, low: 700, high: 2000, status: "background", end: 1250)
+                var t = task("Lancia i test su tre versioni di Python", "acme-api", "opus-5-5", "high",
+                             start: 1300, est: 1200, low: 700, high: 2000, status: "background", end: 1250,
+                             session: "s7")
                 t.idleS = 0
-                t.bgJobs = ["Run the tests in the background"]
+                t.bgJobs = ["Test in background"]
                 return t
             }(), quiet: 1250),
-            TaskItem(id: "h", data: task("Summarise yesterday's meeting notes", "notes", "sonnet-5-5", "medium",
-                                         start: 2000, est: 40, low: 25, high: 70, status: "done", dur: 35,
-                                         end: 1960, declared: nil), quiet: nil),
+            TaskItem(id: "h", data: task("Riassumi gli appunti della riunione di ieri", "notes", "sonnet-5-5",
+                                         "medium", start: 2000, est: 40, low: 25, high: 70, status: "done", dur: 35,
+                                         end: 1960, declared: nil, session: "s8"), quiet: nil),
         ]
-        return TaskStore(demoItems: items, now: now)
+        let store = TaskStore(demoItems: items, now: now)
+        store.expanded = ["s1"] // the snapshot shows a session opened on its earlier requests
+        return store
     }
 }
 

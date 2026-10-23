@@ -112,6 +112,7 @@ struct TaskItem: Identifiable {
     var declaredRange: (low: Double, high: Double)? = nil  // the range in Claude's ⏱ line, seconds
     var declaredKind: String? = nil  // the kind of work in Claude's ⏱ line
     var title: String? = nil       // the session's title in the Claude app sidebar
+    var appSession: String? = nil  // the session's id in the Claude app ("local_…"), for the chat link
 
     var state: TaskState {
         if input != nil { return .waiting }
@@ -184,6 +185,19 @@ struct TaskItem: Identifiable {
         }
     }
 
+    /// The same task across the renames of its live file (<session>.json, then <session>-<start>.json).
+    var key: String { "\(data.session ?? id)|\(safeInt(data.startTs))" }
+
+    /// The session's chat in the Claude app, when it is one of the app's sidebar sessions.
+    var chatURL: URL? { appSession.flatMap { URL(string: "claude://code/continue?session=\($0)") } }
+
+    /// Seconds past the estimate and how many times the estimate, once the task runs over it.
+    func overrun(at now: Double) -> (seconds: Double, ratio: Double)? {
+        guard state != .stale, let est = estimate, est > 0 else { return nil }
+        let e = elapsed(at: now)
+        return e > est ? (e - est, e / est) : nil
+    }
+
     /// Headless `claude -p` runs (benchmarks, scripts), hidden unless the user asks for them.
     /// Older live files have no entrypoint: a session in a temporary folder counts as one.
     var automated: Bool {
@@ -191,6 +205,27 @@ struct TaskItem: Identifiable {
         let t = data.transcript ?? ""
         return t.contains("/-private-tmp-") || t.contains("/-tmp-")
     }
+}
+
+/// The visible tasks of one session: the first is the one the row shows, the others are the
+/// session's earlier requests.
+struct TaskGroup: Identifiable {
+    let id: String
+    let items: [TaskItem]
+    var main: TaskItem { items[0] }
+    var earlier: [TaskItem] { Array(items.dropFirst()) }
+    /// A finished (or stopped) section can be taken off the list.
+    var closable: Bool { main.state == .done || main.state == .stale }
+}
+
+/// The session id of the Claude app ("local_…") from the name of its session file, if plausible.
+func appSessionID(fromFileName name: String) -> String? {
+    guard name.hasSuffix(".json") else { return nil }
+    let id = String(name.dropLast(5))
+    let rest = id.dropFirst("local_".count)
+    guard id.hasPrefix("local_"), (1...64).contains(rest.count),
+          rest.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }) else { return nil }
+    return id
 }
 
 /// Reads the live folder every 2 seconds and ticks the clock every second. Besides the small
@@ -208,6 +243,10 @@ final class TaskStore: ObservableObject {
     @Published var hidePrompts: Bool {
         didSet { UserDefaults.standard.set(hidePrompts, forKey: "hidePrompts") }
     }
+    /// Sessions opened to show their earlier requests.
+    @Published var expanded: Set<String> = []
+    /// Finished tasks taken off the list (their keys), remembered for a day.
+    @Published private(set) var dismissed: Set<String>
 
     static let pageSize = 5
 
@@ -217,7 +256,7 @@ final class TaskStore: ObservableObject {
     private let demo: Bool
     private var declaredFound: [String: DeclaredLine] = [:]  // task key -> Claude's ⏱ line
     private var scannedUpTo: [String: UInt64] = [:]    // task key -> transcript bytes already read
-    private var titles: [String: String] = [:]         // CLI session id -> title in the app sidebar
+    private var titles: [String: AppSession] = [:]     // CLI session id -> the session in the app sidebar
     private var titlesReadAt: Double = 0
 
     /// The Claude app keeps one file per session, with the CLI session id and the title shown in
@@ -243,6 +282,10 @@ final class TaskStore: ObservableObject {
         self.demo = false
         self.showAutomated = UserDefaults.standard.bool(forKey: "showAutomated")
         self.hidePrompts = UserDefaults.standard.bool(forKey: "hidePrompts")
+        let cutoff = Date().timeIntervalSince1970 - 24 * 3600
+        self.dismissed = Set((UserDefaults.standard.stringArray(forKey: "dismissed") ?? []).filter {
+            (Double($0.split(separator: "|").last ?? "") ?? 0) > cutoff
+        })
     }
 
     init(demoItems: [TaskItem], now: Double) {
@@ -250,6 +293,7 @@ final class TaskStore: ObservableObject {
         self.demo = true
         self.showAutomated = false
         self.hidePrompts = false
+        self.dismissed = []
         self.items = demoItems
         self.now = now
     }
@@ -295,7 +339,10 @@ final class TaskStore: ObservableObject {
                 }
             }
             var item = TaskItem(id: name, data: task, quiet: quiet)
-            item.title = task.session.flatMap { titles[$0] }
+            if let session = task.session, let app = titles[session] {
+                item.title = app.title
+                item.appSession = app.id
+            }
             // The marker belongs to the session's current task, <session>.json.
             let marker = task.session.map { dir.appendingPathComponent("\($0).input") }
             if let session = task.session, name == "\(session).json", let marker, isRegularFile(marker.path),
@@ -318,7 +365,7 @@ final class TaskStore: ObservableObject {
         guard let cliRe = try? NSRegularExpression(pattern: #""cliSessionId"\s*:\s*"([^"]+)""#),
               let titleRe = try? NSRegularExpression(pattern: #""title"\s*:\s*("(?:[^"\\]|\\.)*")"#)
         else { return }
-        var found: [String: String] = [:]
+        var found: [String: AppSession] = [:]
         for account in accounts {
             let accountDir = TaskStore.appSessionsDir.appendingPathComponent(account)
             for org in (try? fm.contentsOfDirectory(atPath: accountDir.path)) ?? [] {
@@ -332,11 +379,13 @@ final class TaskStore: ObservableObject {
                     guard let text = String(data: head, encoding: .utf8) ?? String(data: head.prefix(3000), encoding: .utf8)
                     else { continue }
                     let range = NSRange(text.startIndex..., in: text)
-                    guard let c = cliRe.firstMatch(in: text, range: range), let cr = Range(c.range(at: 1), in: text),
-                          let t = titleRe.firstMatch(in: text, range: range), let tr = Range(t.range(at: 1), in: text),
-                          let title = try? JSONDecoder().decode(String.self, from: Data(text[tr].utf8)),
-                          !title.isEmpty else { continue }
-                    found[String(text[cr])] = title
+                    guard let c = cliRe.firstMatch(in: text, range: range), let cr = Range(c.range(at: 1), in: text)
+                    else { continue }
+                    let title = titleRe.firstMatch(in: text, range: range)
+                        .flatMap { Range($0.range(at: 1), in: text) }
+                        .flatMap { try? JSONDecoder().decode(String.self, from: Data(text[$0].utf8)) }
+                    found[String(text[cr])] = AppSession(title: title?.isEmpty == false ? title : nil,
+                                                         id: appSessionID(fromFileName: name))
                 }
             }
         }
@@ -389,7 +438,7 @@ final class TaskStore: ObservableObject {
     /// Needs you first, then running, in the background, stopped (newest first), finished last
     /// (last finished first).
     var visible: [TaskItem] {
-        items.filter { $0.visible(at: now) && (showAutomated || !$0.automated) }
+        items.filter { $0.visible(at: now) && (showAutomated || !$0.automated) && !dismissed.contains($0.key) }
             .sorted { a, b in
                 if a.state != b.state { return a.state.rawValue < b.state.rawValue }
                 if a.state == .done { return (a.data.endTs ?? 0) > (b.data.endTs ?? 0) }
@@ -398,7 +447,34 @@ final class TaskStore: ObservableObject {
     }
 
     var hiddenAutomated: Int {
-        showAutomated ? 0 : items.filter { $0.visible(at: now) && $0.automated }.count
+        showAutomated ? 0 : items.filter { $0.visible(at: now) && $0.automated && !dismissed.contains($0.key) }.count
+    }
+
+    /// The visible tasks, one group per session, in the order of each session's first task.
+    var groups: [TaskGroup] {
+        var order: [String] = []
+        var bySession: [String: [TaskItem]] = [:]
+        for item in visible {
+            let session = item.data.session ?? item.id
+            if bySession[session] == nil { order.append(session) }
+            bySession[session, default: []].append(item)
+        }
+        return order.map { TaskGroup(id: $0, items: bySession[$0] ?? []) }
+    }
+
+    /// The task the menu bar follows: the newest running one, else one with jobs in the background.
+    var active: TaskItem? {
+        let all = visible
+        return all.first { $0.state == .running } ?? all.first { $0.state == .background }
+    }
+
+    /// Takes a finished section off the list: its finished and stopped tasks, not a new one.
+    func dismiss(_ group: TaskGroup) {
+        for item in group.items where item.state == .done || item.state == .stale {
+            dismissed.insert(item.key)
+        }
+        expanded.remove(group.id)
+        if !demo { UserDefaults.standard.set(Array(dismissed), forKey: "dismissed") }
     }
 
     var runningCount: Int { visible.filter { $0.state == .running || $0.state == .background }.count }
@@ -410,6 +486,12 @@ final class TaskStore: ObservableObject {
         items.filter { $0.data.status == "done" && now - ($0.data.endTs ?? 0) < doneRecentlyWindow
             && (showAutomated || !$0.automated) }.count
     }
+}
+
+/// A session of the Claude app: its sidebar title and its id for the chat link.
+struct AppSession {
+    var title: String?
+    var id: String?
 }
 
 /// Claude's ⏱ line: the estimate, the likely range and the kind of work it declared.
@@ -497,7 +579,26 @@ func minuteRange(_ low: Double, _ high: Double) -> String {
     return lo == hi ? "\(lo) min" : "\(lo)-\(hi) min"
 }
 
+/// How far past the estimate: "+45s", "+10 min".
+func overText(_ seconds: Double) -> String {
+    seconds < 60 ? "+\(clock(seconds))" : "+\(max(1, safeInt((seconds / 60).rounded()))) min"
+}
+
+/// How many times the estimate: "×2,5", "×6".
+func timesText(_ ratio: Double) -> String {
+    let r = (ratio * 10).rounded() / 10
+    if r >= 10 || r == r.rounded() { return "×\(safeInt(r.rounded()))" }
+    return "×" + String(format: "%.1f", r).replacingOccurrences(of: ".", with: ",")
+}
+
 extension TaskItem {
+    /// The overrun in words: "+40s oltre la stima", "+10 min oltre la stima (×6)"; short: "+10 min (×6)".
+    func overrunText(at now: Double, short: Bool = false) -> String? {
+        guard let o = overrun(at: now) else { return nil }
+        let times = o.ratio >= 2 ? " (\(timesText(o.ratio)))" : ""
+        return short ? overText(o.seconds) + times : "\(overText(o.seconds)) oltre la stima\(times)"
+    }
+
     var estimateText: String? {
         if let m = data.estimateMin, m > 0 { return approxEstimate(m * 60) }
         if let d = declared, d > 0 { return approxEstimate(d) }
@@ -529,12 +630,12 @@ extension TaskItem {
         let detail = hidePrompts ? "" : input?.detail?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let what: String
         switch input?.kind {
-        case "question", "domanda": what = "question for you"
-        case "plan", "piano": what = "plan to approve"
-        case "choice", "scelta": what = "pick where to run it"
-        case "permission", "permesso": what = "permission needed"
-        case "reply", "risposta": what = "asked you something"
-        default: what = "waiting for your reply"
+        case "question", "domanda": what = "ha una domanda per te"
+        case "plan", "piano": what = "piano da approvare"
+        case "choice", "scelta": what = "scegli dove eseguirlo"
+        case "permission", "permesso": what = "serve un permesso"
+        case "reply", "risposta": what = "ti ha chiesto qualcosa"
+        default: what = "aspetta la tua risposta"
         }
         return detail.isEmpty ? what : "\(what): \(detail)"
     }

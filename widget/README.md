@@ -15,8 +15,9 @@ Install it with `install.py` (it asks), or by hand:
 | `Sources/TaskStore.swift` | reading the live files, state and colour of each task, time formats |
 | `Sources/Views.swift` | bar, row, list and menu bar popover (SwiftUI) |
 | `Sources/Panel.swift` | the optional desktop panel: desktop level, drag, saved position |
-| `Sources/StatusItem.swift` | the menu bar item: a tick and the number of tasks done in the last 30 minutes |
+| `Sources/StatusItem.swift` | the menu bar item: the running task's time and estimate (a hand when a task waits for you, a tick and the tasks done in the last 30 minutes when nothing runs); the list opens on click or when the pointer rests on it |
 | `Sources/Prefs.swift` | preferences and open at login (`SMAppService`) |
+| `Sources/Notifier.swift` | notifications when a task finishes or waits for you, and the link to a session's chat (`claude://code/continue?session=local_…`) |
 | `Sources/main.swift` | start-up, snapshots, demo data |
 
 It reads Claude's ⏱ line from the transcript (`⏱ Estimated time with <model> <effort>: ~N min (likely X to Y min, <kind>)`, older lines too) and draws the range Claude declared. Before sharing your screen, turn on **Hide prompts and titles** in the menu: rows then show only the folder, and questions and job names are hidden.

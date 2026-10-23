@@ -49,7 +49,7 @@ final class DragView: NSView {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = NSMenu()
-        let item = NSMenuItem(title: "Hide panel", action: #selector(hide), keyEquivalent: "")
+        let item = NSMenuItem(title: "Nascondi il pannello", action: #selector(hide), keyEquivalent: "")
         item.target = self
         menu.addItem(item)
         return menu
@@ -74,23 +74,36 @@ final class PanelController: NSObject, NSWindowDelegate {
             grip?.clickRects = frames
         }))
         super.init()
-        let effect = NSVisualEffectView()
-        effect.material = .popover
-        effect.blendingMode = .behindWindow
-        effect.state = .active // the panel is never key: keep the blur on anyway
-        effect.maskImage = PanelController.roundedMask(radius: 14)
-
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 340, height: 80))
         host.sizingOptions = [.intrinsicContentSize] // fit() reads the content size from it
-        host.frame = effect.bounds
+        host.frame = content.bounds
         host.autoresizingMask = [.width, .height]
-        effect.addSubview(host)
+        content.addSubview(host)
 
-        grip.frame = effect.bounds
+        grip.frame = content.bounds
         grip.autoresizingMask = [.width, .height]
         grip.onHide = onHide
-        effect.addSubview(grip)
+        content.addSubview(grip)
 
-        panel.contentView = effect
+        if #available(macOS 26.0, *) {
+            // Liquid Glass: the wallpaper shows through, lightly tinted so the text stays readable.
+            let glass = NSGlassEffectView()
+            glass.cornerRadius = 20
+            glass.tintColor = NSColor.windowBackgroundColor.withAlphaComponent(0.18)
+            content.autoresizingMask = [.width, .height]
+            glass.contentView = content
+            panel.contentView = glass
+        } else {
+            let effect = NSVisualEffectView()
+            effect.material = .popover
+            effect.blendingMode = .behindWindow
+            effect.state = .active // the panel is never key: keep the blur on anyway
+            effect.maskImage = PanelController.roundedMask(radius: 14)
+            content.frame = effect.bounds
+            content.autoresizingMask = [.width, .height]
+            effect.addSubview(content)
+            panel.contentView = effect
+        }
         panel.delegate = self
         place()
         // Every change of the list (or tick of the clock): resize to the content, after SwiftUI
@@ -105,7 +118,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     func hide() { panel.orderOut(nil) }
 
     func pngForDebug() -> Data? {
-        guard let view = panel.contentView,
+        guard let view = host.superview ?? panel.contentView, // the glass itself is not captured
               let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
         view.cacheDisplay(in: view.bounds, to: rep)
         return rep.representation(using: .png, properties: [:])
