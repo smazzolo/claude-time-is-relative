@@ -243,6 +243,7 @@ struct DashboardContent: View {
                         .frame(maxWidth: .infinity, minHeight: 200)
                 } else {
                     KPIRow(stats: model.stats)
+                    InsightsCard(insights: WeeklyInsights.load())
                     OutcomesCard(stats: model.stats)
                     HStack(alignment: .top, spacing: 14) {
                         ScatterCard(stats: model.stats)
@@ -275,9 +276,20 @@ struct DashboardContent: View {
             .labelsHidden()
             .frame(width: 260)
             Button { model.reload() } label: { Image(systemName: "arrow.clockwise") }
-                .help("Rileggi l'indice")
+                .help("Rileggi l'indice (⌘R)")
+                .keyboardShortcut("r")
+                .dwellClick { model.reload() }
             Button { SettingsController.shared.show() } label: { Image(systemName: "gearshape") }
                 .help("Impostazioni (⌘,)")
+                .dwellClick { SettingsController.shared.show() }
+            // ⌘1, ⌘2, ⌘3: the periods, from the keyboard.
+            ForEach(Array(DashRange.allCases.enumerated()), id: \.offset) { i, range in
+                Button("") { model.range = range }
+                    .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .command)
+                    .frame(width: 0, height: 0)
+                    .opacity(0)
+                    .accessibilityHidden(true)
+            }
         }
     }
 }
@@ -590,6 +602,9 @@ struct SettingsView: View {
                 Toggle("Pannello sul desktop", isOn: $prefs.panelVisible)
                 Toggle("Pannello corto, solo i conteggi", isOn: $store.compact)
                 Toggle("Apri la lista passando sul simbolo", isOn: $prefs.hoverOpen)
+                Toggle("Pulsante nella Touch Bar", isOn: $prefs.touchBarOn)
+                Toggle("Clic restando sopra con il puntatore", isOn: $prefs.dwellClick)
+                    .help("Su «Leggi l'analisi», «Apri la dashboard», le cartelle e «Altri»: una linea si riempie e poi è come un clic.")
             }
             Section("Avvisi") {
                 Picker("Quando", selection: $prefs.notifyMode) {
@@ -607,7 +622,7 @@ struct SettingsView: View {
             Section("iPhone") {
                 Toggle("Widget sull'iPhone (stessa Wi-Fi del Mac)", isOn: $prefs.phoneOn)
                 if prefs.phoneOn {
-                    if let note = phone.note {
+                    ForEach([phone.note, phone.scriptNote].compactMap { $0 }, id: \.self) { note in
                         Text(note).font(.system(size: 11)).foregroundStyle(.secondary).textSelection(.enabled)
                     }
                     HStack {
@@ -616,7 +631,7 @@ struct SettingsView: View {
                             .disabled(!FileManager.default.fileExists(atPath: PhoneScript.iCloudFolder.path))
                         Button("Nuovo codice") { newToken() }
                     }
-                    Text(scriptNote ?? "Installa Scriptable sull'iPhone. «Copia lo script» lo mette negli appunti, che passano all'iPhone: incollalo in un nuovo script di Scriptable chiamato TaskETA. Con iCloud attivo in Scriptable, «Mettilo in Scriptable» lo salva da qui.")
+                    Text(scriptNote ?? "Lo script si aggiorna da solo in iCloud Drive > Scriptable: sull'iPhone compare in Scriptable come TaskETA. Senza iCloud, «Copia lo script» lo mette negli appunti per incollarlo in un nuovo script.")
                         .font(.system(size: 11)).foregroundStyle(.secondary)
                 }
             }
@@ -627,7 +642,9 @@ struct SettingsView: View {
                 }
                 HStack {
                     Button("Apri la dashboard") { DashboardController.shared.show() }
+                        .dwellClick { DashboardController.shared.show() }
                     Button("Mostra la cartella dei file live") { prefs.openLiveFolder(store.dir) }
+                        .dwellClick { prefs.openLiveFolder(store.dir) }
                 }
                 HStack {
                     Button("Cartella dei suoni") {
@@ -662,6 +679,7 @@ struct SettingsView: View {
             return
         }
         scriptNote = "Salvato in iCloud Drive > Scriptable > TaskETA: tra poco è anche sull'iPhone."
+        phone.syncScript()
     }
 
     /// A new code locks out the scripts already on the iPhone: the one in iCloud is rewritten.

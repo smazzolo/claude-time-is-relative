@@ -61,6 +61,17 @@ final class Prefs: ObservableObject {
     @Published var notifyMode: NotifyMode {
         didSet { UserDefaults.standard.set(notifyMode.rawValue, forKey: "notifyMode") }
     }
+    /// Hover to click (Hover.swift): the same "dwellClick" key the controls read.
+    @Published var dwellClick: Bool {
+        didSet { UserDefaults.standard.set(dwellClick, forKey: "dwellClick") }
+    }
+    /// The TaskETA button in the Touch Bar's Control Strip (TouchBar.swift).
+    @Published var touchBarOn: Bool {
+        didSet {
+            UserDefaults.standard.set(touchBarOn, forKey: "touchBarOn")
+            onTouchBar?(touchBarOn)
+        }
+    }
     /// The local server for the iPhone widget (PhoneServer), off until you turn it on.
     @Published var phoneOn: Bool {
         didSet {
@@ -78,6 +89,7 @@ final class Prefs: ObservableObject {
     @Published var notifyNote: String?
     var onPanel: ((Bool) -> Void)?
     var onPhone: ((Bool) -> Void)?
+    var onTouchBar: ((Bool) -> Void)?
 
     init() {
         let defaults = UserDefaults.standard
@@ -86,6 +98,8 @@ final class Prefs: ObservableObject {
         notifyDone = defaults.object(forKey: "notifyDone") as? Bool ?? true
         notifyWaiting = defaults.object(forKey: "notifyWaiting") as? Bool ?? true
         notifyMode = defaults.string(forKey: "notifyMode").flatMap(NotifyMode.init(rawValue:)) ?? .watching
+        touchBarOn = defaults.object(forKey: "touchBarOn") as? Bool ?? true
+        dwellClick = defaults.object(forKey: "dwellClick") as? Bool ?? true
         phoneOn = defaults.object(forKey: "phoneOn") as? Bool ?? false
         phoneToken = defaults.string(forKey: "phoneToken") ?? Prefs.newToken()
         defaults.set(phoneToken, forKey: "phoneToken")

@@ -593,6 +593,7 @@ struct TextButton: View {
         .padding(.vertical, 2)
         .contentShape(Rectangle())
         .onTapGesture(perform: action)
+        .dwellClick(perform: action)
         .accessibilityAddTraits(.isButton)
         .reportsClickFrame()
     }

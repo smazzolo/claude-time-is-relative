@@ -383,6 +383,8 @@ extension EnvironmentValues {
 /// The hole, the ball, the slingshot's band and, on a hit, fireworks across the list.
 struct GolfLayer: View {
     @ObservedObject var game: GolfGame
+    /// The pointer on the record, streak and challenge line: shown in full only then.
+    @State private var boardHover = false
 
     var body: some View {
         GeometryReader { geo in
@@ -405,10 +407,13 @@ struct GolfLayer: View {
                         .help("Tira e lascia")
                 }
                 if game.ball != nil, game.sunkAt == nil {
+                    // Muted while you play; the pointer on it brings it up. Only the line itself
+                    // takes the pointer, the rest of the list stays playable.
                     boardView
+                        .opacity(boardHover ? 1 : 0.3)
+                        .onHover { inside in withAnimation(.easeOut(duration: 0.18)) { boardHover = inside } }
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                         .padding(.bottom, 2)
-                        .allowsHitTesting(false)
                 }
                 if game.nearMissAt != nil, let hole = game.hole {
                     Text("😱 Uuuh!")
@@ -432,7 +437,8 @@ struct GolfLayer: View {
         }
     }
 
-    /// Record, streak and today's challenge, at the foot of the list while playing.
+    /// Record, streak and today's challenge, at the foot of the list while playing: muted, on a
+    /// background only with the pointer on it.
     private var boardView: some View {
         HStack(spacing: 10) {
             Text("🏆 \(game.board.record) sponde")
@@ -444,7 +450,7 @@ struct GolfLayer: View {
         .foregroundStyle(.secondary)
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
-        .background(Capsule().fill(Color(nsColor: .windowBackgroundColor).opacity(0.88)))
+        .background(Capsule().fill(Color(nsColor: .windowBackgroundColor).opacity(boardHover ? 0.88 : 0)))
     }
 
     private func draw(_ ctx: inout GraphicsContext) {

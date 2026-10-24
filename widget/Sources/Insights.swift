@@ -1,0 +1,140 @@
+import AppKit
+import SwiftUI
+
+// The analysis of the week: written every Monday by an analyst outside the project (a scheduled
+// Claude task that reads only the figures in insights-input.json, made by widget/insights/export.py),
+// shown in the dashboard and, a tap away, on the iPhone. See widget/insights/README.md.
+
+struct WeeklyInsights: Codable, Equatable {
+    struct Item: Codable, Equatable, Identifiable {
+        var title: String
+        var body: String
+        var kind: String?   // trend, record, tip, warning
+        var id: String { title }
+    }
+
+    var v: Int?
+    var generated: String?  // ISO 8601
+    var period: String?     // "19-25 ottobre"
+    var headline: String
+    var items: [Item]
+
+    static var url: URL {
+        TaskStore.defaultDir.deletingLastPathComponent().appendingPathComponent("insights.json")
+    }
+
+    private static var cache: (stamp: String, value: WeeklyInsights?)?
+
+    /// The last analysis, read again only when the file changes.
+    static func load(from url: URL = WeeklyInsights.url) -> WeeklyInsights? {
+        let stamp = fileStamp(url.path)
+        if let cache, cache.stamp == stamp { return cache.value }
+        var value: WeeklyInsights?
+        if isRegularFile(url.path), let data = try? Data(contentsOf: url) {
+            value = try? JSONDecoder().decode(WeeklyInsights.self, from: data)
+            if let v = value, v.headline.isEmpty || v.items.isEmpty { value = nil }
+        }
+        cache = (stamp, value)
+        return value
+    }
+
+    var generatedDate: Date? { generated.flatMap { ISO8601DateFormatter().date(from: $0) } }
+
+    /// For the iPhone: older than 9 days is no news.
+    var isRecent: Bool { generatedDate.map { Date().timeIntervalSince($0) < 9 * 86400 } ?? true }
+}
+
+extension WeeklyInsights.Item {
+    var emoji: String {
+        switch kind {
+        case "trend": return "📈"
+        case "record": return "🏆"
+        case "warning": return "⚠️"
+        default: return "💡"
+        }
+    }
+}
+
+/// The dashboard's card: the headline, and the whole analysis a click away.
+struct InsightsCard: View {
+    let insights: WeeklyInsights?
+    @State private var open = false
+
+    var body: some View {
+        DashCard(title: "Analisi della settimana") {
+            if let ins = insights {
+                HStack(alignment: .center, spacing: 12) {
+                    Text("💡").font(.system(size: 26))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(ins.headline).font(.system(size: 14, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                        Text([ins.period, "\(ins.items.count) punti, scritti da un analista che vede solo i numeri"]
+                                .compactMap { $0 }.joined(separator: ", "))
+                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    // An icon, not a button: the pointer on it opens the analysis at once (a click too).
+                    Image(systemName: "text.magnifyingglass")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(open ? Color.accentColor : .secondary)
+                        .frame(width: 34, height: 34)
+                        .background(Circle().fill(Color.primary.opacity(open ? 0.1 : 0.05)))
+                        .contentShape(Circle())
+                        .onHover { inside in
+                            if inside { open = true }
+                            inside ? NSCursor.pointingHand.push() : NSCursor.pop()
+                        }
+                        .onTapGesture { open = true }
+                        .help("Leggi l'analisi")
+                        .accessibilityLabel("Leggi l'analisi")
+                        .accessibilityAddTraits(.isButton)
+                        .popover(isPresented: $open, arrowEdge: .bottom) { InsightsDetail(insights: ins) }
+                }
+            } else {
+                Text("La prima analisi arriva lunedì mattina: un agente esterno legge solo i numeri della settimana (niente prompt, niente file) e scrive cosa vede.")
+                    .font(.system(size: 12)).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+struct InsightsDetail: View {
+    let insights: WeeklyInsights
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(insights.headline).font(.system(size: 15, weight: .bold))
+                if let period = insights.period {
+                    Text(period).font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+                ForEach(insights.items) { item in
+                    HStack(alignment: .top, spacing: 10) {
+                        Text(item.emoji).font(.system(size: 18))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(item.title).font(.system(size: 13, weight: .semibold))
+                            Text(item.body).font(.system(size: 12)).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+            .padding(16)
+        }
+        .frame(width: 440, height: 420)
+    }
+}
+
+/// The analysis for the iPhone, in /status.
+struct PhoneInsights: Encodable {
+    struct Item: Encodable { var title: String; var body: String }
+    var headline: String
+    var period: String?
+    var items: [Item]
+
+    init?(_ ins: WeeklyInsights?) {
+        guard let ins, ins.isRecent else { return nil }
+        headline = ins.headline
+        period = ins.period
+        items = ins.items.prefix(6).map { Item(title: "\($0.emoji) \($0.title)", body: $0.body) }
+    }
+}

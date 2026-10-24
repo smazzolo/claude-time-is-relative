@@ -6,6 +6,7 @@ La versione di task-eta usata da Starcks: branch `starcks`, partita dal commit `
 
 | Tag | Cosa porta |
 |---|---|
+| `yako-v2.6` | Widget iPhone senza copia-incolla (lo script arriva da iCloud) e mai bloccato, col tempo prima di tutto nel blocco schermo, chiaro o scuro, e 3 stili da vincere. Analisi della settimana scritta da un agente esterno. TaskETA nella Touch Bar. Clic restando sopra con il puntatore. La riga del minigolf si accende solo passandoci sopra. Progetto del gioco a livelli in `docs/gioco-progressione.md` |
 | `yako-v2.5` | Gemme delle stime, sul Mac e sull'iPhone, con la spiegazione di a cosa servono. Il minigolf si sblocca in due soli modi: il 101° clic, o il pallino trascinato tenendo ⌘ M G |
 | `yako-v2.4` | Il dinosauro delle 69 sponde: "Coming soon" |
 | `yako-v2.3` | Widget per iPhone. Il pallino conta ogni clic e lo ricorda, sussulta, mostra il numero e suona; tappe a 8, 69 e 101, oppure lo sblocco a scorrimento. Il minigolf diventa un gioco: par, punti, serie, quasi-buche, sfida del giorno, traguardi, e una sezione nella dashboard |
@@ -79,6 +80,33 @@ Durano 3,5 secondi nella riga. Con "Riduci movimento" resta solo il timbro.
   - "Mettilo in Scriptable" lo salva in iCloud Drive > Scriptable;
   - "Nuovo codice" chiude fuori gli script vecchi.
 - Per vederlo solo mentre programmi: una Full immersione con la sua schermata di blocco e la sua pagina Home.
+- Bianco, nello stile della lista del Mac: titolo e stato, la barra a capsula con i tempi dentro, cartella e modello sotto.
+- **Niente da copiare** (dopo la v2.5): con il server acceso, l'app tiene iCloud Drive > Scriptable > TaskETA.js uguale al suo script, con nome, IP e codice del Mac dentro. Controlla ogni minuto (nuova build, nuovo codice, nuovo IP) e scrive solo se cambia. `TaskETA --phone-script` fa lo stesso da Terminale.
+- **Mai bloccato:** iOS dà al widget pochi secondi. Il widget chiede insieme all'IP e al nome del Mac, tiene la prima risposta e dopo 4 secondi mostra gli ultimi dati in grigio. Se qualcosa si rompe, il widget scrive l'errore e la riga invece di restare vuoto.
+- **Blocco schermo, il tempo prima di tutto:** nel rettangolare il tempo grande (quello che scorre, o quello reale dell'ultimo task), poi cartella e stima, poi la barra o lo sforamento. Le gemme restano nel rotondo e nella Home.
+- **Chiaro o scuro come l'iPhone:** testi e sfondi seguono l'aspetto del telefono; barre e gemme usano un grigio che si legge su entrambi.
+- **Tre stili da vincere** (easter egg): ⛳ Fairway (10.000 punti), 🌙 Golf di notte (10 gemme di fila, le gemme brillano), 🏆 Trofeo (40.000 punti). Si sceglie scrivendo `fairway`, `notte` o `oro` nel Parameter del widget; uno non ancora vinto lascia lo stile normale e dice come vincerlo. Nella dashboard, sotto le gemme, c'è a che punto sei.
+- **Analisi della settimana:** ogni lunedì alle 9 un task programmato dell'app Claude fa da analista esterno. Legge solo i numeri preparati da `widget/insights/export.py`, niente chat né prompt, e scrive `~/.claude/task-eta/insights.json`. La dashboard la mostra in cima («Leggi l'analisi»); nel widget medio e grande compare la frase in fondo e un tocco apre l'analisi intera. Vedi `widget/insights/README.md`.
+
+
+## Touch Bar
+
+Progettata da un revisore esterno (un agente senza il contesto della chat) e poi realizzata.
+
+- **Pulsante nella Control Strip**, sempre largo 100 punti, accanto a luminosità e volume: una capsula disegnata a mano col gradiente del ritmo, e le altre sessioni come carte impilate dietro (niente numero da decifrare). Mostra per primo ciò che conta di più:
+  1. ✋ e quante sessioni ti aspettano, in arancio;
+  2. per 6 secondi il nome golfistico della buca appena finita;
+  3. il tempo del task più a rischio, sul colore del ritmo, con quanti ne girano;
+  4. ⌛ i job in background;
+  5. ✓ i turni finiti negli ultimi 10 minuti che non hai ancora aperto;
+  6. ⚑ il giro di oggi ("11/18").
+- **Un tocco riempie la Touch Bar** (un altro tocco, la ✕ o 20 secondi senza tocchi la chiudono):
+  - ✕;
+  - fino a 4 sessioni come pulsanti, ordinate per urgenza: chi ti aspetta (con cosa: domanda, piano, permesso…), chi rischia di più, i job in background, i turni appena finiti, i fermi. Un tocco apre la chat di quella sessione;
+  - "+N ›" per le altre;
+  - il giro contro il par ("Giro 6, buca 2/18, +1"): un tocco apre la dashboard.
+- Senza sessioni: "Nessuna sessione nell'ultima ora" e «Apri Claude».
+- Usa le chiamate private di DFRFoundation (come MTMR e Pock): su un Mac senza Touch Bar non fanno niente. Si spegne in Impostazioni > Dove vederli. `TaskETA --touchbar-snapshot file.png` la disegna con i task di prova.
 
 ## Gemme delle stime (v2.5)
 

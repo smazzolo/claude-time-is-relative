@@ -11,10 +11,13 @@ final class PhoneServer: ObservableObject {
     /// What the settings show under the switch: the address, or why the server is not running.
     @Published private(set) var note: String?
     @Published private(set) var listening = false
+    /// Where the script for Scriptable stands in iCloud Drive (see syncScript).
+    @Published private(set) var scriptNote: String?
 
     private let store: TaskStore
     private let prefs: Prefs
     private var listener: NWListener?
+    private var syncTimer: Timer?
     /// The index's tasks for the gems, read again only when the index changes (on `queue`).
     private var indexCache: (stamp: String, tasks: [PastTask])?
     private let queue = DispatchQueue(label: "io.github.matteoikarieth96.TaskETA.phone")
@@ -28,6 +31,24 @@ final class PhoneServer: ObservableObject {
     static var address: String {
         let name = SCDynamicStoreCopyLocalHostName(nil) as String? ?? "localhost"
         return "http://\(name).local:\(port)"
+    }
+
+    /// This Mac's IPv4 address on the Wi-Fi or Ethernet: the script tries it first, with no name to look up.
+    static var ipAddress: String? {
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0, let first = list else { return nil }
+        defer { freeifaddrs(list) }
+        for pointer in sequence(first: first, next: { $0.pointee.ifa_next }) {
+            let entry = pointer.pointee
+            guard let addr = entry.ifa_addr, addr.pointee.sa_family == UInt8(AF_INET),
+                  entry.ifa_flags & UInt32(IFF_UP) != 0, entry.ifa_flags & UInt32(IFF_LOOPBACK) == 0,
+                  String(cString: entry.ifa_name).hasPrefix("en") else { continue }
+            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            guard getnameinfo(addr, socklen_t(addr.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0
+            else { continue }
+            return String(cString: host)
+        }
+        return nil
     }
 
     func apply(_ on: Bool) { on ? start() : stop() }
@@ -44,6 +65,8 @@ final class PhoneServer: ObservableObject {
             listener.newConnectionHandler = { [weak self] connection in self?.accept(connection) }
             listener.start(queue: queue)
             self.listener = listener
+            syncScript()
+            syncTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.syncScript() }
         } catch {
             note = "Non riesco ad aprire la porta \(Self.port): \(error.localizedDescription)"
         }
@@ -52,6 +75,9 @@ final class PhoneServer: ObservableObject {
     private func stop() {
         listener?.cancel()
         listener = nil
+        syncTimer?.invalidate()
+        syncTimer = nil
+        scriptNote = nil
         listening = false
         note = nil
     }
@@ -70,6 +96,39 @@ final class PhoneServer: ObservableObject {
             listening = false
         default:
             break
+        }
+    }
+
+    /// Keeps iCloud Drive > Scriptable > TaskETA.js the same as this app's script, with the
+    /// address, the IP and the code in it: on the iPhone it just shows up in Scriptable, nothing to
+    /// copy. Checked every minute (a new build, a new code, a new IP); written only when different.
+    func syncScript() {
+        let folder = PhoneScript.iCloudFolder
+        guard FileManager.default.fileExists(atPath: folder.path) else {
+            scriptNote = "Cartella di Scriptable in iCloud non trovata: sull'iPhone attiva iCloud Drive per Scriptable."
+            return
+        }
+        guard let text = PhoneScript.text(token: prefs.phoneToken) else { return }
+        let url = folder.appendingPathComponent("TaskETA.js")
+        let time = Date().formatted(date: .omitted, time: .shortened)
+        // Written again only when the app's own script changes (or the file is gone): an edit or a
+        // save made on the iPhone is never fought over.
+        // FNV-1a of the text: the same from one launch to the next (hashValue is not).
+        let stamp = String(text.utf8.reduce(UInt64(14_695_981_039_346_656_037)) { ($0 ^ UInt64($1)) &* 1_099_511_628_211 }, radix: 36)
+        let written = UserDefaults.standard.string(forKey: "phoneScriptWritten")
+        // A script emptied or cut short on the iPhone (no code in it any more) is put back.
+        let current = try? String(contentsOf: url, encoding: .utf8)
+        if let current, current.contains("\"\(prefs.phoneToken)\""), written == stamp || current == text {
+            UserDefaults.standard.set(stamp, forKey: "phoneScriptWritten")
+            if scriptNote?.hasPrefix("Script") != true { scriptNote = "Script in iCloud Drive > Scriptable, aggiornato." }
+            return
+        }
+        do {
+            try text.write(to: url, atomically: true, encoding: .utf8)
+            UserDefaults.standard.set(stamp, forKey: "phoneScriptWritten")
+            scriptNote = "Script aggiornato in iCloud Drive > Scriptable alle \(time)."
+        } catch {
+            scriptNote = "Non riesco a scrivere lo script in iCloud: \(error.localizedDescription)"
         }
     }
 
@@ -120,6 +179,7 @@ final class PhoneServer: ObservableObject {
             }
             var body = self.status()
             body.game = game
+            body.insights = PhoneInsights(WeeklyInsights.load())  // on the main thread, like the dashboard
             self.queue.async { self.send(connection, 200, body) }
         }
     }
@@ -226,6 +286,7 @@ struct PhoneStatus: Encodable {
     var longest: PhoneTask?
     var tasks: [PhoneTask]
     var game: PhoneGame? = nil  // the gems (Gems.swift)
+    var insights: PhoneInsights? = nil  // the week's analysis (Insights.swift)
 }
 
 struct PhoneTask: Encodable {
@@ -268,6 +329,7 @@ enum PhoneScript {
         guard let url = Bundle.main.url(forResource: "TaskETA", withExtension: "js"),
               let template = try? String(contentsOf: url, encoding: .utf8) else { return nil }
         return template.replacingOccurrences(of: "__TASKETA_URL__", with: PhoneServer.address)
+            .replacingOccurrences(of: "__TASKETA_IP_URL__", with: PhoneServer.ipAddress.map { "http://\($0):\(PhoneServer.port)" } ?? "")
             .replacingOccurrences(of: "__TASKETA_TOKEN__", with: token)
     }
 }

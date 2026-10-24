@@ -8,6 +8,8 @@ import SwiftUI
 //   TaskETA                         the app (menu bar count + desktop panel)
 //   TaskETA --login on|off          open at login, then exit (used by build.sh)
 //   TaskETA --snapshot FILE.png [--dark] [--demo]   render the panel to a PNG, then exit
+//   TaskETA --touchbar-snapshot F.png  render the full Touch Bar with demo tasks, then exit
+//   TaskETA --phone-script          write the iPhone script to iCloud Drive > Scriptable, then exit
 //   TaskETA --selftest              check the parsers of files written by others, exit 0 if all pass
 //   TASKETA_DEBUG_DIR=DIR TaskETA    the app, also writing its state to DIR 4 times a second (for tests)
 //   TASKETA_DEBUG_REGULAR=1 TaskETA  the app with a Dock icon, for screen tools that list only regular apps
@@ -25,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var status: StatusController?
     private var notifier: Notifier?
     private var phone: PhoneServer?
+    private var touchBar: TouchBarController?
     private var debugTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -46,6 +49,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         prefs.onPhone = { on in phone.apply(on) }
         SettingsController.shared.phone = phone
         self.phone = phone
+        let touchBar = TouchBarController(store: store)
+        prefs.onTouchBar = { on in MainActor.assumeIsolated { touchBar.apply(on) } }
+        self.touchBar = touchBar
         NSApp.mainMenu = mainMenu()
         notifier?.isWatched = { [weak self] in
             (self?.status?.isListShown ?? false) || (self?.panel?.isOnScreen ?? false)
@@ -60,6 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if prefs.panelVisible { panel.show() }
         if prefs.phoneOn { phone.apply(true) }
+        if prefs.touchBarOn { touchBar.apply(true) }
         if let dir = ProcessInfo.processInfo.environment["TASKETA_DEBUG_DIR"] {
             let url = URL(fileURLWithPath: dir, isDirectory: true)
             debugTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
@@ -331,6 +338,12 @@ enum SelfTest {
             check(stats.withEstimate == 2 && stats.inside == 1 && stats.bestStreak == 1, "dashboard stats")
         }
 
+        // The iPhone script, as the app writes it to iCloud: every blank filled in.
+        if let script = PhoneScript.text(token: "tok123") {
+            check(!script.contains("\"__TASKETA_URL__\"") && !script.contains("\"__TASKETA_IP_URL__\"")
+                  && !script.contains("\"__TASKETA_TOKEN__\"") && script.contains("\"tok123\""), "iPhone script filled in")
+        }
+
         // The gems: one per outcome, points with the streak, the levels, the round of 18.
         check(Gem(.exact) == .diamond && Gem(.faster) == .sapphire && Gem(.onTime) == .emerald && Gem(.slower) == .pebble, "gems")
         let gems = GemStats.sample(now: Date(timeIntervalSince1970: now))
@@ -436,6 +449,21 @@ if let i = args.firstIndex(of: "--login"), i + 1 < args.count {
     print(on ? "Open at login on (status: \(LoginItem.status.rawValue))." : "Open at login off.")
     exit(0)
 }
+if args.contains("--phone-script") {
+    // Writes the iPhone script to iCloud Drive > Scriptable as the app does, says how it went, exits.
+    let folder = PhoneScript.iCloudFolder
+    let token = UserDefaults.standard.string(forKey: "phoneToken") ?? ""
+    guard let text = PhoneScript.text(token: token) else { print("script not in the app's Resources"); exit(1) }
+    print("folder visible: \(FileManager.default.fileExists(atPath: folder.path))")
+    do {
+        try text.write(to: folder.appendingPathComponent("TaskETA.js"), atomically: true, encoding: .utf8)
+        print("written: \(text.count) characters")
+        exit(0)
+    } catch {
+        print("not written: \(error)")
+        exit(1)
+    }
+}
 if args.contains("--selftest") {
     let ok = MainActor.assumeIsolated { SelfTest.run() }
     exit(ok ? 0 : 1)
@@ -446,6 +474,63 @@ if let i = args.firstIndex(of: "--cheer"), i + 1 < args.count {
     JohnCena.cheer(level: Int(args[i + 1]) ?? 0)
     RunLoop.main.run(until: Date().addingTimeInterval(6))
     exit(0)
+}
+/// The canvas of --touchbar-snapshot, laid out from the top.
+private final class SnapshotCanvas: NSView {
+    override var isFlipped: Bool { true }
+}
+
+if let i = args.firstIndex(of: "--touchbar-snapshot"), i + 1 < args.count {
+    // The full Touch Bar as it opens, with the demo tasks, at its real size (1085 × 30 points, 2x),
+    // the same after a swipe, and under them the button in the Control Strip in each of its states
+    // (the first from the demo tasks).
+    _ = NSApplication.shared
+    let ok = MainActor.assumeIsolated { () -> Bool in
+        let controller = TouchBarController(store: TaskStore.demo())
+        let states: [(String, StripModel)] = [
+            ("demo: ti aspetta", controller.stripModel(now: controller.store.now)),
+            ("3 ti aspettano", .waiting("ti aspetta", count: 3)),
+            ("1 in corso", .running(75, pace: .green, behind: [])),
+            ("2 in corso", .running(724, pace: .red, behind: [.green])),
+            ("4 in corso", .running(6125, pace: .yellow, behind: [.green, .green, .neutral])),
+            ("buca chiusa", .hole(.sapphire)),
+            ("2 in background", .background(1300, count: 2)),
+            ("2 finite", .finished(count: 2)),
+            ("niente in corso", .round(11)),
+        ]
+        let view = SnapshotCanvas(frame: NSRect(x: 0, y: 0, width: 1085, height: 162))
+        view.appearance = NSAppearance(named: .darkAqua)
+        view.wantsLayer = true
+        view.layer?.backgroundColor = NSColor.black.cgColor
+        func caption(_ text: String, _ frame: NSRect, _ alignment: NSTextAlignment = .center) {
+            let label = NSTextField(labelWithString: text)
+            label.font = .systemFont(ofSize: 10)
+            label.textColor = NSColor(white: 1, alpha: 0.5)
+            label.alignment = alignment
+            label.frame = frame
+            view.addSubview(label)
+        }
+        view.addSubview(controller.snapshotView())
+        caption("Come si apre: 4 sessioni, la quinta spunta a destra", NSRect(x: 60, y: 33, width: 738, height: 14), .left)
+        let swiped = controller.snapshotView()
+        swiped.showNext(animated: false)
+        swiped.frame.origin.y = 52
+        view.addSubview(swiped)
+        caption("Dopo uno swipe verso sinistra (o un tocco su +N)", NSRect(x: 60, y: 85, width: 738, height: 14), .left)
+        let step = (1085 - 100) / CGFloat(states.count - 1)
+        for (n, (text, model)) in states.enumerated() {
+            let x = CGFloat(n) * step
+            let button = StripButton(model: model, target: controller, action: #selector(TouchBarController.closePanel))
+            button.frame = NSRect(x: x, y: 110, width: 100, height: 30)
+            view.addSubview(button)
+            caption(text, NSRect(x: x - 10, y: 144, width: 120, height: 14))
+        }
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return false }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        guard let png = rep.representation(using: .png, properties: [:]) else { return false }
+        return (try? png.write(to: URL(fileURLWithPath: args[i + 1]))) != nil
+    }
+    exit(ok ? 0 : 1)
 }
 if let i = args.firstIndex(of: "--dashboard-snapshot"), i + 1 < args.count {
     _ = NSApplication.shared

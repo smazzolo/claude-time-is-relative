@@ -8,8 +8,11 @@
 // grande; blocco schermo rotondo, rettangolare e in riga sopra l'ora.
 // TaskETA.app scrive qui sotto l'indirizzo e il codice del tuo Mac: non serve toccare altro.
 
-const MAC = "__TASKETA_URL__"
+const MAC = "__TASKETA_URL__"       // the Mac's name on the network: follows it when its IP changes
+const MAC_IP = "__TASKETA_IP_URL__" // its IP when the script was copied: no name lookup needed
 const TOKEN = "__TASKETA_TOKEN__"
+// The widget gets little time to run: past this the Mac counts as away and the last data shows.
+const WAIT_MS = 4000
 
 // The Mac app's light look: white glass, dark text, the bars' colours light to deep per pace.
 const PACE = {
@@ -21,9 +24,47 @@ const PACE = {
 }
 // The pace as text: yellow is too light to read on white.
 const PACE_TEXT = { green: "#28A745", yellow: "#F28C0D", red: "#F0386B", grey: "#8E8E93", neutral: "#007AFF" }
-const PRIMARY = new Color("#1D1D1F")
-const SECONDARY = new Color("#86868B")
-const TERTIARY = new Color("#AEAEB2")
+// Light or dark like the iPhone: every text colour has its dark twin. Drawn parts (bars, gems)
+// use a grey that reads on white and on black.
+const DARK = {
+  "#1D1D1F": "#F5F5F7", "#86868B": "#98989D", "#AEAEB2": "#636366", "#28A745": "#32D74B", "#F28C0D": "#FFB340",
+  "#F0386B": "#FF6B81", "#8E8E93": "#98989D", "#007AFF": "#64A0FF", "#FF9500": "#FF9F0A", "#34C759": "#30D158",
+  "#2A8FC0": "#8FD9F5", "#2E54D4": "#8AB5FF", "#1C8F52": "#5EE0C4",
+}
+
+// The styles: light or dark like the iPhone by default, and three more won with the gems on the
+// Mac (Gems.swift, WidgetTheme), taken by writing their name in the widget's Parameter field.
+const THEMES = {
+  auto: { name: "Chiaro o scuro, come l'iPhone", mode: "auto" },
+  fairway: { name: "Fairway", mode: "dark", bg: ["#1A5E41", "#0F3D2C", "#092A1E"],
+    text: ["#F3F7EF", "#A9C7B5", "#6E9583"], running: "#FFD66B" },
+  notte: { name: "Golf di notte", mode: "dark", bg: ["#18204A", "#0B1026", "#04060E"],
+    text: ["#EAF0FF", "#8C96BF", "#545D8C"], running: "#7CF7D4", glow: true },
+  oro: { name: "Trofeo", mode: "light", bg: ["#FFF7D6", "#F4DD8F", "#DDB24C"],
+    text: ["#3A2A05", "#77591A", "#A0823C"], running: "#1C8F52" },
+}
+const THEME_WORDS = { fairway: "fairway", verde: "fairway", green: "fairway", notte: "notte", night: "notte",
+  oro: "oro", trofeo: "oro", gold: "oro" }
+let THEME = THEMES.auto
+let lockedNote = null // a style asked for in the Parameter but not won yet
+
+// A text colour in the style: its dark twin on dark styles, both (by the iPhone's look) on auto.
+const tint = (hex, alpha = 1) => THEME.mode === "dark" ? new Color(DARK[hex] || hex, alpha)
+  : THEME.mode === "light" ? new Color(hex, alpha)
+  : Color.dynamic(new Color(hex, alpha), new Color(DARK[hex] || hex, alpha))
+let PRIMARY, SECONDARY, TERTIARY
+
+function applyTheme(param, game) {
+  const id = THEME_WORDS[String(param || "").trim().toLowerCase()]
+  const won = (game && game.themes) || []
+  THEME = id && won.includes(id) ? THEMES[id] : THEMES.auto
+  lockedNote = id && !won.includes(id)
+    ? "🔒 " + THEMES[id].name + ": " + ((game && game.themeHints && game.themeHints[id]) || "ancora da vincere") : null
+  if (THEME.text) [PRIMARY, SECONDARY, TERTIARY] = THEME.text.map((hex) => new Color(hex))
+  else [PRIMARY, SECONDARY, TERTIARY] = [tint("#1D1D1F"), tint("#86868B"), tint("#AEAEB2")]
+}
+applyTheme(null, null)
+const GREY = "#8E8E93"
 const ORANGE = "#FF9500"
 const GREEN = "#34C759"
 const WHITE = Color.white()
@@ -32,25 +73,52 @@ const ink = (alpha) => new Color("#000000", alpha)
 
 // ---- data
 
+// One request to the Mac: the data, or why not.
+async function ask(base) {
+  const req = new Request(base + "/status")
+  req.headers = { Authorization: "Bearer " + TOKEN }
+  req.timeoutInterval = WAIT_MS / 1000
+  const data = await req.loadJSON()
+  const code = req.response && req.response.statusCode
+  if (code === 200 && data && data.v === 1) return data
+  throw new Error(code === 401 ? "codice" : "risposta strana (" + code + ")")
+}
+
+// The IP and the name at once: the first good answer wins, and nothing waits past WAIT_MS.
+function firstAnswer(bases) {
+  return new Promise((resolve, reject) => {
+    if (!bases.length) return reject(new Error("indirizzo del Mac mancante: rimetti lo script dalle impostazioni"))
+    let left = bases.length
+    const errors = []
+    const timer = Timer.schedule(WAIT_MS, false, () => reject(new Error("il Mac non risponde entro " + WAIT_MS / 1000 + " s")))
+    for (const base of bases) {
+      ask(base).then((data) => {
+        timer.invalidate()
+        resolve(data)
+      }, (e) => {
+        errors.push(base + ": " + ((e && e.message) || e))
+        if (--left === 0) {
+          timer.invalidate()
+          reject(new Error(errors.join("; ")))
+        }
+      })
+    }
+  })
+}
+
 async function load() {
   const fm = FileManager.local()
   const cache = fm.joinPath(fm.documentsDirectory(), "taskETA-ultimo.json")
   let problem = "Mac fuori rete"
   let detail = null // the error itself, shown when you run the script in the app
   try {
-    const req = new Request(MAC + "/status")
-    req.headers = { Authorization: "Bearer " + TOKEN }
-    req.timeoutInterval = 6
-    const data = await req.loadJSON()
-    const code = req.response && req.response.statusCode
-    if (code === 200 && data && data.v === 1) {
-      data.at = Date.now()
-      fm.writeString(cache, JSON.stringify(data))
-      return { data, online: true, problem: null }
-    }
-    problem = code === 401 ? "Codice cambiato: rimetti lo script" : "Risposta strana dal Mac"
+    const data = await firstAnswer([MAC_IP, MAC].filter((u) => u && !u.includes("__TASKETA")))
+    data.at = Date.now()
+    fm.writeString(cache, JSON.stringify(data))
+    return { data, online: true, problem: null }
   } catch (e) {
     detail = (e && e.message) || String(e)
+    if (detail.includes("codice")) problem = "Codice cambiato: rimetti lo script"
   }
   const old = fm.fileExists(cache) ? JSON.parse(fm.readString(cache)) : null
   return { data: old, online: false, problem, detail }
@@ -148,14 +216,14 @@ function barImage(t, width, height, mono) {
   const x = (s) => Math.min(width, (Math.max(0, s) / scale) * width)
   const fill = Math.min(width, Math.max(height, x(t.elapsed)))
   const ctx = canvas(width, height)
-  ctx.setFillColor(mono ? dim(0.18) : ink(0.07))
+  ctx.setFillColor(mono ? dim(0.18) : new Color(GREY, 0.18))
   ctx.fillRect(new Rect(0, 0, width, height))
   if (t.low != null && t.high != null && t.high > t.low) {
-    ctx.setFillColor(mono ? dim(0.12) : ink(0.06))
+    ctx.setFillColor(mono ? dim(0.12) : new Color(GREY, 0.14))
     ctx.fillRect(new Rect(x(t.low), 0, Math.max(3, x(t.high) - x(t.low)), height))
   }
   const [a, b] = mono ? ["#FFFFFF", "#FFFFFF"] : PACE[t.pace] || PACE.neutral
-  const steps = Math.max(1, Math.ceil(fill / 3))
+  const steps = Math.max(1, Math.ceil(fill / 6))
   for (let i = 0; i < steps; i++) {
     const color = new Color(mix(a, b, steps === 1 ? 1 : i / (steps - 1)), mono ? 0.45 : 1)
     ctx.setFillColor(color)
@@ -185,7 +253,7 @@ function barImage(t, width, height, mono) {
   }
   if (est != null) {
     const notch = Math.max(3, height * 0.2)
-    ctx.setFillColor(mono ? dim(0.9) : ink(0.6))
+    ctx.setFillColor(mono ? dim(0.9) : new Color(GREY, 0.95))
     ctx.fillRect(new Rect(Math.min(width - 1.5, Math.max(0, est - 0.75)), 0, 1.5, notch))
     ctx.fillRect(new Rect(Math.min(width - 1.5, Math.max(0, est - 0.75)), height - notch, 1.5, notch))
   }
@@ -250,19 +318,20 @@ function symbol(stack, name, size, color) {
   sym.applyFont(Font.semiboldSystemFont(size))
   const img = stack.addImage(sym.image)
   img.imageSize = new Size(size, size)
-  img.tintColor = new Color(color)
+  img.tintColor = tint(color)
   return img
 }
 
 // The state on the right of the title: "● in corso", "✋ ti aspetta", "fatto"…
 function badge(stack, t, size) {
-  const [name, label, color] = BADGE[t.state] || BADGE.running
+  const [name, label, own] = BADGE[t.state] || BADGE.running
+  const color = t.state === "running" && THEME.running ? THEME.running : own
   const b = stack.addStack()
   b.layoutHorizontally()
   b.centerAlignContent()
   b.spacing = 3
   symbol(b, name, size - 2, color)
-  text(b, label, size, { weight: "semibold", color: new Color(color) })
+  text(b, label, size, { weight: "semibold", color: tint(color) })
 }
 
 // The bar with its times inside: the elapsed time on the left (ticking by itself while the task
@@ -330,16 +399,26 @@ function row(parent, t, d, online, width, o = {}) {
   const color = t.state === "waiting" ? ORANGE : flagged ? PACE_TEXT[t.pace] || PACE_TEXT.neutral : "#86868B"
   const pill = foot.addStack()
   if (flagged) {
-    pill.backgroundColor = new Color(color, 0.12)
+    pill.backgroundColor = tint(color, 0.14)
     pill.cornerRadius = 7
     pill.setPadding(1, 6, 1, 6)
   }
-  text(pill, note, 10.5, { weight: flagged || t.state === "waiting" ? "semibold" : "regular", color: new Color(color) })
+  text(pill, note, 10.5, { weight: flagged || t.state === "waiting" ? "semibold" : "regular", color: tint(color) })
 }
 
 function background(w, online) {
   const g = new LinearGradient()
-  g.colors = online ? [new Color("#FFFFFF"), new Color("#F2F2F5")] : [new Color("#F4F4F6"), new Color("#E6E6EA")]
+  if (THEME.bg) {
+    g.colors = THEME.bg.map((hex) => new Color(hex, online ? 1 : 0.82))
+    g.locations = [0, 0.5, 1]
+    g.startPoint = new Point(0, 0)
+    g.endPoint = new Point(1, 1)
+    w.backgroundGradient = g
+    return
+  }
+  const pair = (light, dark) => Color.dynamic(new Color(light), new Color(dark))
+  g.colors = online ? [pair("#FFFFFF", "#1C1C1E"), pair("#F2F2F5", "#121214")]
+    : [pair("#F4F4F6", "#19191B"), pair("#E6E6EA", "#0F0F11")]
   g.locations = [0, 1]
   g.startPoint = new Point(0, 0)
   g.endPoint = new Point(0, 1)
@@ -359,7 +438,7 @@ function header(w, d, online, problem, o = {}) {
   if (!online) return text(h, "fuori rete dalle " + hhmm(d.at), 11, { weight: "semibold", color: SECONDARY })
   // The small one has room for the first count only: who waits for you, else what runs.
   for (const [label, color] of countParts(d).slice(0, o.short ? 1 : 2)) {
-    text(h, label, 12, { weight: "semibold", color: color ? new Color(color) : SECONDARY })
+    text(h, label, 12, { weight: "semibold", color: color ? tint(color) : SECONDARY })
   }
 }
 
@@ -401,12 +480,20 @@ function poly(ctx, points, color) {
 // the same facets in shades of white. A pebble is a round stone; null, an empty slot.
 function drawGem(ctx, kind, x, y, s, mono) {
   if (!kind) {
-    ctx.setStrokeColor(mono ? dim(0.35) : ink(0.16))
+    ctx.setStrokeColor(mono ? dim(0.35) : new Color(GREY, 0.45))
     ctx.setLineWidth(1)
     ctx.strokeEllipse(new Rect(x + s * 0.22, y + s * 0.22, s * 0.56, s * 0.56))
     return
   }
   const g = GEM[kind] || GEM.pebble
+  if (THEME.glow && !mono && kind !== "pebble") {
+    // Golf di notte: each gem glows.
+    for (let i = 3; i >= 1; i--) {
+      ctx.setFillColor(new Color(g.tones[1], 0.07 * (4 - i)))
+      const r = s * (0.32 + 0.12 * i)
+      ctx.fillEllipse(new Rect(x + s / 2 - r, y + s * 0.5 - r, r * 2, r * 2))
+    }
+  }
   const tone = (i, a = 1) => (mono ? dim([0.95, 0.7, 0.45][i] * a) : new Color(g.tones[i], a))
   if (kind === "pebble") {
     ctx.setFillColor(mono ? dim(0.35) : new Color(g.tones[1]))
@@ -453,11 +540,11 @@ function levelBar(g, width, height) {
   const track = new Path()
   track.addRoundedRect(new Rect(0, 0, width, height), r, r)
   ctx.addPath(track)
-  ctx.setFillColor(ink(0.07))
+  ctx.setFillColor(new Color(GREY, 0.18))
   ctx.fillPath()
   const share = g.next ? Math.min(1, Math.max(0, (g.points - g.floor) / Math.max(1, g.next - g.floor))) : 1
   const fill = Math.max(height, width * share)
-  const steps = Math.max(1, Math.ceil(fill / 3))
+  const steps = Math.max(1, Math.ceil(fill / 6))
   for (let i = 0; i < steps; i++) {
     ctx.setFillColor(new Color(mix(PACE.green[0], PACE.green[1], steps === 1 ? 1 : i / (steps - 1))))
     ctx.fillRect(new Rect(r + ((fill - height) / steps) * i, 0, (fill - height) / steps + 0.6, height))
@@ -480,6 +567,16 @@ const challengeText = (g) => g.challengeProgress >= g.challengeGoal
   ? "Sfida di oggi vinta: " + g.challenge
   : "Sfida di oggi: " + g.challenge + ", " + fmt(Math.min(g.challengeProgress, g.challengeGoal)) + " di " + fmt(g.challengeGoal)
 
+// The last line of medium and large: this week's analysis when there is one (a tap opens it),
+// else the challenge of the day.
+function footLine(w, d, g) {
+  if (d.insights && d.insights.headline) {
+    text(w, "💡 " + d.insights.headline, 10.5, { weight: "semibold", color: SECONDARY })
+    return
+  }
+  text(w, challengeText(g), 10.5, { color: g.challengeProgress >= g.challengeGoal ? tint(GEM.emerald.ink) : SECONDARY })
+}
+
 // A hole that just ended, shown off: its gem, its golf name and its points.
 function freshLine(stack, g, size) {
   const row = stack.addStack()
@@ -488,7 +585,7 @@ function freshLine(stack, g, size) {
   row.spacing = 5
   image(row, gemImage(g.fresh, size + 4), size + 4, size + 4)
   const gem = GEM[g.fresh] || GEM.pebble
-  text(row, gem.hole + (g.fresh === "pebble" ? "" : "!"), size, { weight: "bold", color: new Color(gem.ink) })
+  text(row, gem.hole + (g.fresh === "pebble" ? "" : "!"), size, { weight: "bold", color: tint(gem.ink) })
   if (g.freshPoints) text(row, "+" + fmt(g.freshPoints), size, { weight: "semibold", color: SECONDARY })
 }
 
@@ -529,9 +626,10 @@ const LAYOUT = {
       w.addSpacer()
       image(w, scorecard(g.holes, 17, 5, 3, false), 6 * 17 + 5 * 5, 3 * 17 + 2 * 5)
       w.addSpacer()
-      text(w, g.fresh ? (GEM[g.fresh] || GEM.pebble).hole + "!  +" + fmt(g.freshPoints || 0)
+      const freshGem = g.fresh && g.fresh !== "pebble" ? GEM[g.fresh] : null
+      text(w, freshGem ? freshGem.hole + "!  +" + fmt(g.freshPoints || 0)
         : g.streak + " di fila, migliore " + g.bestStreak, 10.5,
-        { weight: "semibold", color: g.fresh ? new Color((GEM[g.fresh] || GEM.pebble).ink) : SECONDARY })
+        { weight: "semibold", color: freshGem ? tint(freshGem.ink) : SECONDARY })
       return
     }
     header(w, d, online, problem, { short: true })
@@ -583,7 +681,7 @@ const LAYOUT = {
       w.addSpacer(9)
       roundStrip(w, g, 300, 14)
       w.addSpacer(5)
-      text(w, challengeText(g), 10.5, { color: g.challengeProgress >= g.challengeGoal ? new Color(GEM.emerald.ink) : SECONDARY })
+      footLine(w, d, g)
       w.addSpacer()
       return
     }
@@ -648,9 +746,9 @@ const LAYOUT = {
       foot.addSpacer(4)
     }
     foot.addSpacer()
-    text(foot, g.streak + " di fila", 11, { weight: "semibold", color: g.streak ? new Color(GEM.emerald.ink) : SECONDARY })
+    text(foot, g.streak + " di fila", 11, { weight: "semibold", color: g.streak ? tint(GEM.emerald.ink) : SECONDARY })
     w.addSpacer(3)
-    text(w, challengeText(g), 10.5, { color: g.challengeProgress >= g.challengeGoal ? new Color(GEM.emerald.ink) : SECONDARY })
+    footLine(w, d, g)
   },
 
   // Lock screen: iOS draws it in one colour over your wallpaper, and the folder stands in for
@@ -675,46 +773,41 @@ const LAYOUT = {
     w.addSpacer()
   },
 
+  // The time first, big: the running task's clock (ticking by itself), else the last task's time.
   accessoryRectangular(w, d, online, problem) {
     const white = { color: WHITE }
-    if (!d || !online) {
+    const t = d && (d.tasks.find((x) => x.state === "waiting") || d.longest || d.tasks[0])
+    if (!d || !t) {
       text(w, "Task di Claude Code", 13, { ...white, weight: "semibold" })
-      text(w, d ? "Mac fuori rete" : problem, 13, { ...white, alpha: 0.85 })
-      if (d) text(w, "ultimo dato alle " + hhmm(d.at), 12, { ...white, alpha: 0.6 })
-      return
-    }
-    const waiting = d.tasks.find((x) => x.state === "waiting")
-    if (waiting) {
-      text(w, "✋ " + waiting.folder + " ti aspetta", 13, { ...white, weight: "semibold" })
-      text(w, waiting.waiting, 12, { ...white, alpha: 0.85, lines: 2 })
-      return
-    }
-    const t = d.longest
-    const g = d.game
-    if (!t) {
-      if (g) {
-        // Nothing running: the round in white gems.
-        text(w, "Giro " + g.round + ", buca " + g.holes.length, 13, { ...white, weight: "semibold" })
-        w.addSpacer(3)
-        image(w, scorecard(g.holes, 8, 0.5, 1, true), 18 * 8 + 17 * 0.5, 8)
-        w.addSpacer(3)
-        text(w, g.level + ", " + g.streak + " di fila", 11, { ...white, alpha: 0.75 })
-        return
-      }
-      text(w, "Task di Claude Code", 13, { ...white, weight: "semibold" })
-      text(w, "Nessuno in corso", 13, { ...white, alpha: 0.85 })
-      text(w, d.done === 1 ? "1 fatto nell'ultima ora" : d.done + " fatti nell'ultima ora", 12, { ...white, alpha: 0.6 })
+      text(w, !d ? problem : online ? "Nessun task nell'ultima ora" : "Mac fuori rete", 12, { ...white, alpha: 0.85, lines: 2 })
       return
     }
     const top = w.addStack()
     top.layoutHorizontally()
-    text(top, t.folder, 13, { ...white, weight: "semibold" })
-    top.addSpacer()
-    text(top, d.running + " in corso", 11, { ...white, alpha: 0.75 })
+    top.bottomAlignContent()
+    if (online && live(t)) {
+      const date = top.addDate(new Date(d.at - t.elapsed * 1000))
+      date.applyTimerStyle()
+      date.font = Font.boldRoundedSystemFont(24)
+      date.textColor = WHITE
+      date.lineLimit = 1
+      date.minimumScaleFactor = 0.7
+    } else {
+      text(top, clock(t.elapsed), 24, { ...white, weight: "bold", scale: 0.7 })
+      top.addSpacer(6)
+      if (t.estimate) text(top, "su " + approx(t.estimate), 12, { ...white, alpha: 0.75 })
+      top.addSpacer()
+    }
+    const state = t.state === "waiting" ? "✋ ti aspetta"
+      : live(t) ? (t.estimate ? "su " + approx(t.estimate) : "in corso") + (d.running > 1 ? ", " + d.running + " in corso" : "")
+      : t.state === "done" ? "fatto" + (t.end ? " alle " + hhmm(t.end * 1000) : "")
+      : "fermo"
+    text(w, t.folder + ", " + state, 12, { ...white, alpha: 0.85 })
     w.addSpacer(3)
-    bar(w, t, d, online, 150, 16, { mono: true, short: true })
-    w.addSpacer(3)
-    text(w, t.overText || estimateText(t, false), 11, { ...white, alpha: 0.75 })
+    if (!online) text(w, "fuori rete, ultimo dato alle " + hhmm(d.at), 11, { ...white, alpha: 0.6 })
+    else if (t.state === "waiting") text(w, t.waiting, 11, { ...white, alpha: 0.75 })
+    else if (over(t) && t.state !== "stale") text(w, t.overText || t.over, 11, { ...white, weight: "semibold" })
+    else image(w, barImage(t, 150, 5, true).image, 150, 5).cornerRadius = 2.5
   },
 
   accessoryInline(w, d, online, problem) {
@@ -725,48 +818,121 @@ const LAYOUT = {
     else if (d.waiting) s = d.waiting + " ti aspetta"
     else if (d.longest) s = d.running + " in corso, " + clock(d.longest.elapsed)
       + (d.longest.estimate ? " su " + approx(d.longest.estimate) : "")
-    else if (g) s = gemsToday(g) + (gemsToday(g) === 1 ? " gemma" : " gemme") + " oggi, " + g.streak + " di fila"
+    else if (d.tasks.find((x) => x.state === "done")) {
+      const last = d.tasks.find((x) => x.state === "done")
+      s = "Ultimo task " + clock(last.elapsed) + (last.estimate ? " su " + approx(last.estimate) : "")
+    } else if (g) s = gemsToday(g) + (gemsToday(g) === 1 ? " gemma" : " gemme") + " oggi, " + g.streak + " di fila"
     else s = (d.done === 1 ? "1 fatto" : d.done + " fatti") + " nell'ultima ora"
     w.addText(s)
   },
 }
 
-function widgetFor(family, d, online, problem) {
+function widgetFor(family, d, online, problem, theme) {
+  applyTheme(theme !== undefined ? theme : args.widgetParameter, d && d.game)
   const w = new ListWidget()
   ;(LAYOUT[family] || LAYOUT.medium)(w, d, online, problem)
+  if (lockedNote && !String(family).startsWith("accessory")) {
+    w.addSpacer(2)
+    text(w, lockedNote, 9.5, { color: SECONDARY })
+  }
+  // With this week's analysis in, a tap on a Home widget opens it (see insightsPopup).
+  if (d && d.insights && !String(family).startsWith("accessory")) {
+    w.url = "scriptable:///run/" + encodeURIComponent(Script.name()) + "?insights=1"
+  }
   // Sooner while something runs; iOS decides in the end (often every 15 minutes or so).
   const minutes = d && online && d.running ? 1 : online ? 10 : 15
   w.refreshAfterDate = new Date(Date.now() + minutes * 60 * 1000)
   return w
 }
 
+// ---- this week's analysis, written by an analyst outside the project (see insights/README.md)
+
+async function insightsPopup(d) {
+  const a = new Alert()
+  const ins = d && d.insights
+  if (!ins) {
+    a.title = "Analisi della settimana"
+    a.message = "Non c'è ancora: arriva il lunedì mattina, scritta da un agente che legge solo i numeri della settimana."
+  } else {
+    a.title = ins.headline || "Analisi della settimana"
+    a.message = (ins.period ? ins.period + "\n\n" : "") + (ins.items || []).map((i) => "• " + i.title + "\n" + i.body).join("\n\n")
+  }
+  a.addCancelAction("Chiudi")
+  await a.presentSheet()
+}
+
 // ---- run
 
-const { data, online, problem, detail } = await load()
+async function main() {
 
-if (config.runsInWidget || config.runsInAccessoryWidget) {
-  Script.setWidget(widgetFor(config.widgetFamily, data, online, problem))
-} else {
-  // In the app: a preview of each size, and whether the Mac answers.
-  const sizes = [
-    ["Home piccolo", "small", "presentSmall"],
-    ["Home medio", "medium", "presentMedium"],
-    ["Home grande", "large", "presentLarge"],
-    ["Blocco schermo rotondo", "accessoryCircular", "presentAccessoryCircular"],
-    ["Blocco schermo rettangolare", "accessoryRectangular", "presentAccessoryRectangular"],
-    ["Blocco schermo in riga", "accessoryInline", "presentAccessoryInline"],
-  ]
-  const alert = new Alert()
-  alert.title = "TaskETA"
-  alert.message = online ? "Collegato a " + data.mac + "."
-    : problem + "." + "\n\nIndirizzo: " + MAC + (detail ? "\nErrore: " + detail : "")
-  for (const [label] of sizes) alert.addAction(label)
-  alert.addCancelAction("Chiudi")
-  const pick = await alert.presentSheet()
-  if (pick >= 0) {
-    const [, family, present] = sizes[pick]
-    const w = widgetFor(family, data, online, problem)
-    await (typeof w[present] === "function" ? w[present]() : w.presentSmall())
+  const { data, online, problem, detail } = await load()
+
+  if (config.runsInWidget || config.runsInAccessoryWidget) {
+    Script.setWidget(widgetFor(config.widgetFamily, data, online, problem))
+  } else if (args.queryParameters && args.queryParameters.insights) {
+    await insightsPopup(data)
+  } else {
+    // In the app: a preview of each size, and whether the Mac answers.
+    const sizes = [
+      ["Home piccolo", "small", "presentSmall"],
+      ["Home medio", "medium", "presentMedium"],
+      ["Home grande", "large", "presentLarge"],
+      ["Blocco schermo rotondo", "accessoryCircular", "presentAccessoryCircular"],
+      ["Blocco schermo rettangolare", "accessoryRectangular", "presentAccessoryRectangular"],
+      ["Blocco schermo in riga", "accessoryInline", "presentAccessoryInline"],
+    ]
+    const alert = new Alert()
+    alert.title = "TaskETA"
+    alert.message = online ? "Collegato a " + data.mac + "."
+      : problem + "." + "\n\nIndirizzo: " + MAC + (detail ? "\nErrore: " + detail : "")
+    const g = data && data.game
+    const won = (g && g.themes) || []
+    const styles = ["fairway", "notte", "oro"]
+    alert.message += "\n\nStili: " + styles.map((id) => THEMES[id].name + (won.includes(id) ? " ✓ (scrivi «" + id + "» nel Parameter del widget)"
+      : " 🔒 " + ((g && g.themeHints && g.themeHints[id]) || ""))).join("; ") + "."
+    for (const [label] of sizes) alert.addAction(label)
+    for (const id of styles) alert.addAction("Stile " + THEMES[id].name + (won.includes(id) ? "" : " 🔒") + ", Home medio")
+    if (data && data.insights) alert.addAction("Analisi della settimana")
+    alert.addCancelAction("Chiudi")
+    const pick = await alert.presentSheet()
+    if (pick >= 0 && pick < sizes.length) {
+      const [, family, present] = sizes[pick]
+      const w = widgetFor(family, data, online, problem, null)
+      await (typeof w[present] === "function" ? w[present]() : w.presentSmall())
+    } else if (pick >= sizes.length && pick < sizes.length + styles.length) {
+      // A preview of the style even before it is won: the widget itself waits for the unlock.
+      const id = styles[pick - sizes.length]
+      const preview = data && data.game ? { ...data, game: { ...data.game, themes: [...won, id] } } : data
+      await widgetFor("medium", preview, online, problem, id).presentMedium()
+    } else if (pick === sizes.length + styles.length) {
+      await insightsPopup(data)
+    }
+  }
+}
+
+// Anything that goes wrong shows up on the widget (or in an alert in the app) with its line,
+// instead of a blank widget.
+try {
+  await main()
+} catch (e) {
+  const what = ((e && e.message) || String(e)) + (e && e.line ? " (riga " + e.line + ")" : "")
+  if (config.runsInWidget || config.runsInAccessoryWidget) {
+    const w = new ListWidget()
+    w.backgroundColor = Color.dynamic(Color.white(), new Color("#1C1C1E"))
+    const title = w.addText("TaskETA: errore nello script")
+    title.font = Font.boldSystemFont(13)
+    title.textColor = new Color("#F0386B")
+    const detail = w.addText(what)
+    detail.font = Font.systemFont(11)
+    detail.textColor = Color.dynamic(new Color("#1D1D1F"), new Color("#F5F5F7"))
+    detail.minimumScaleFactor = 0.6
+    Script.setWidget(w)
+  } else {
+    const alert = new Alert()
+    alert.title = "TaskETA: errore nello script"
+    alert.message = what
+    alert.addAction("OK")
+    await alert.present()
   }
 }
 Script.complete()

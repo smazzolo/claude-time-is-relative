@@ -228,6 +228,44 @@ struct GemStats {
     }
 }
 
+/// The iPhone widget's styles past light and dark: each one won with the gems, an easter egg.
+/// The widget takes one when its name is written in the widget's Parameter field.
+enum WidgetTheme: String, CaseIterable {
+    case fairway, notte, oro
+
+    var name: String {
+        switch self {
+        case .fairway: return "Fairway"
+        case .notte: return "Golf di notte"
+        case .oro: return "Trofeo"
+        }
+    }
+
+    var emoji: String {
+        switch self {
+        case .fairway: return "⛳"
+        case .notte: return "🌙"
+        case .oro: return "🏆"
+        }
+    }
+
+    var how: String {
+        switch self {
+        case .fairway: return "arriva a Dilettante (10.000 punti)"
+        case .notte: return "fai 10 gemme di fila"
+        case .oro: return "arriva a Handicap 9 (40.000 punti)"
+        }
+    }
+
+    func isUnlocked(_ s: GemStats) -> Bool {
+        switch self {
+        case .fairway: return s.points >= 10_000
+        case .notte: return s.bestStreak >= 10
+        case .oro: return s.points >= 40_000
+        }
+    }
+}
+
 /// The gems for the iPhone widget, in /status.
 struct PhoneGame: Encodable {
     var level: String
@@ -246,6 +284,8 @@ struct PhoneGame: Encodable {
     var challengeGoal: Int
     var fresh: String?         // the gem of a hole that ended in the last 15 minutes
     var freshPoints: Int?
+    var themes: [String]       // the widget styles won so far
+    var themeHints: [String: String]  // how to win the others
 
     init(_ s: GemStats) {
         let level = s.level
@@ -265,6 +305,8 @@ struct PhoneGame: Encodable {
         challengeGoal = s.challenge.goal
         fresh = s.fresh?.gem.rawValue
         freshPoints = s.fresh?.points
+        themes = WidgetTheme.allCases.filter { $0.isUnlocked(s) }.map(\.rawValue)
+        themeHints = Dictionary(uniqueKeysWithValues: WidgetTheme.allCases.filter { !$0.isUnlocked(s) }.map { ($0.rawValue, $0.how) })
     }
 }
 
@@ -389,6 +431,25 @@ struct GemsCard: View {
                 .frame(maxWidth: .infinity)
             }
             GemsGuide(stats: stats)
+            Text("Stili del widget iPhone").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                ForEach(WidgetTheme.allCases, id: \.self) { theme in
+                    let won = theme.isUnlocked(stats)
+                    HStack(spacing: 8) {
+                        Text(won ? theme.emoji : "🔒").font(.system(size: 20))
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(theme.name).font(.system(size: 12, weight: .semibold))
+                            Text(won ? "scrivi «\(theme.rawValue)» nel Parameter del widget" : theme.how)
+                                .font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(2)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(8)
+                    .frame(maxWidth: .infinity)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(won ? Gem.emerald.tones[1].opacity(0.12) : Color.primary.opacity(0.04)))
+                    .opacity(won ? 1 : 0.65)
+                }
+            }
             Text("Come si contano: ogni task con la stima di Claude è una buca e la stima è il suo par. Una gemma vale i suoi punti più 25 per ogni gemma di fila prima, fino a +250.")
                 .font(.system(size: 10.5)).foregroundStyle(.secondary)
         }
