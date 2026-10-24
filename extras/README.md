@@ -50,7 +50,9 @@ Li rimette `install.py` (vedi il README del repo): `python3 install.py`, con `--
 ```bash
 rsync -a --delete --exclude '.DS_Store' ~/.claude/skills/tasketa-gioco/ extras/skills/tasketa-gioco/
 rsync -a --delete --exclude '.DS_Store' ~/.claude/skills/yako-touch/ extras/skills/yako-touch/
-cp ~/.claude/scheduled-tasks/tasketa-analisi-settimana/SKILL.md extras/scheduled/tasketa-analisi-settimana.md
+sed "s|$HOME/|~/|g" ~/.claude/scheduled-tasks/tasketa-analisi-settimana/SKILL.md > extras/scheduled/tasketa-analisi-settimana.md
 ```
+
+La copia del task usa `~` al posto del percorso completo: `tests/test_no_private_data.py` non vuole il nome utente nel repo, e il comando qui sopra lo toglie. Dopo ogni copia lancia i test.
 
 **Attenzione:** questo repo va solo sul repo privato `yako`, mai su `origin`, cioè il repo originale di Dino. Le skill contengono note personali di Nick.
