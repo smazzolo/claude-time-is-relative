@@ -244,8 +244,6 @@ struct DashboardContent: View {
                 } else {
                     KPIRow(stats: model.stats)
                     OutcomesCard(stats: model.stats)
-                    GemsCard(stats: ProcessInfo.processInfo.environment["TASKETA_DEBUG_GEMS"] != nil
-                             ? GemStats.sample() : GemStats(model.all))
                     HStack(alignment: .top, spacing: 14) {
                         ScatterCard(stats: model.stats)
                         DaysCard(stats: model.stats)
@@ -255,6 +253,10 @@ struct DashboardContent: View {
                         DashCard(title: "Per modello") { HoursBars(rows: model.stats.models) }
                     }
                     HeatCard(stats: model.stats)
+                    // The game: the estimates' gems and the mini golf, side by side in the page.
+                    Text("Il gioco").font(.system(size: 17, weight: .bold, design: .rounded)).padding(.top, 6)
+                    GemsCard(stats: ProcessInfo.processInfo.environment["TASKETA_DEBUG_GEMS"] != nil
+                             ? GemStats.sample() : GemStats(model.all))
                     MinigolfCard(store: DashboardController.shared.store)
                     HistoryCard(model: model)
                 }
@@ -711,7 +713,8 @@ struct MinigolfCard: View {
         let stats = sample ? GolfStats.sample() : GolfStats.load()
         let unlocked = sample || (store?.golfUnlocked ?? false)
         let clicks = store?.dotClicks ?? 0
-        let bySlide = UserDefaults.standard.string(forKey: "golfUnlockedBy") == "scorrimento"
+        // "scorrimento": the slide along "in corso" of v2.3, the shortcut before the keys.
+        let bySlide = ["tasti", "scorrimento"].contains(UserDefaults.standard.string(forKey: "golfUnlockedBy") ?? "")
         DashCard(title: "Minigolf") {
             if !unlocked && stats.games.isEmpty {
                 HStack(spacing: 12) {

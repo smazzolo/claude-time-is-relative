@@ -377,7 +377,7 @@ struct GroupView: View {
         VStack(alignment: .leading, spacing: 7) {
             TaskRow(item: group.main, now: store.now, hidePrompts: store.hidePrompts,
                     onClose: group.closable ? close : nil, dotClicks: store.dotClicks,
-                    onDot: { store.tapDot(held: $0) }, onUnlock: { store.unlockGolf(by: "scorrimento") })
+                    onDot: { store.tapDot(held: $0) }, onUnlock: { store.unlockGolf(by: "tasti") })
                 .overlay {
                     if let celebration = store.celebrations[group.main.key] {
                         CelebrationView(celebration: celebration).padding(-6)

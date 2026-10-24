@@ -24,19 +24,19 @@ struct RunningDot: View {
     let dotClicks: Int
     let onDot: ((Double) -> Void)?
     let golf: GolfGame?
-    /// The other way to the mini golf: slide the dot to the end of "corso".
+    /// The other way to the mini golf: drag the dot while holding ⌘, M and G.
     var onUnlock: (() -> Void)? = nil
     @State private var pressedAt: Date?
-    @State private var slide: CGFloat = 0
-    @State private var width: CGFloat = 0
+    /// While the mini golf is locked the dot follows the pointer when dragged.
+    @State private var drag: CGSize = .zero
+    @State private var unlockedNow = false
 
     var body: some View {
         let badge = HStack(spacing: 3) {
-            dot.offset(x: slide)
+            dot.offset(drag)
             Text("in corso")
         }
         .foregroundStyle(Color.green)
-        .background(GeometryReader { g in Color.clear.onAppear { width = g.size.width } })
         if let onDot {
             badge
                 .contentShape(Rectangle())
@@ -122,12 +122,22 @@ struct RunningDot: View {
     private func press(_ onDot: @escaping (Double) -> Void) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .named("golf"))
             .onChanged { v in
-                if pressedAt == nil { pressedAt = Date() }
-                if let golf, hypot(v.translation.width, v.translation.height) > 4 {
+                if pressedAt == nil {
+                    pressedAt = Date()
+                    unlockedNow = false
+                    // Locked: the app comes in front, so that ⌘M and the letters come to it and not
+                    // to the app in front (⌘M would shrink its window, M and G would be typed there).
+                    if golf == nil, onUnlock != nil { NSApp.activate(ignoringOtherApps: true) }
+                }
+                let moved = hypot(v.translation.width, v.translation.height) > 4
+                if let golf, moved {
                     golf.pull(from: v.startLocation, to: v.location)
-                } else if golf == nil, onUnlock != nil, abs(v.translation.height) < 24 {
-                    // Still locked: the dot follows the pointer along "in corso".
-                    slide = min(max(0, v.translation.width), max(0, width - 8))
+                } else if golf == nil, let onUnlock, moved {
+                    drag = CGSize(width: max(-60, min(60, v.translation.width)), height: max(-30, min(30, v.translation.height)))
+                    if !unlockedNow, GolfKeys.held() {
+                        unlockedNow = true
+                        onUnlock()
+                    }
                 }
             }
             .onEnded { v in
@@ -136,14 +146,21 @@ struct RunningDot: View {
                 let moved = hypot(v.translation.width, v.translation.height) > 4
                 if let golf, moved {
                     golf.release()
-                } else if golf == nil, let onUnlock, width > 0, slide >= width - 14 {
-                    slide = 0
-                    onUnlock()
-                } else if !moved || slide < 6 {
+                } else if !moved {
                     onDot(held)
                 }
-                withAnimation(.spring(duration: 0.35, bounce: 0.4)) { slide = 0 }
+                withAnimation(.spring(duration: 0.35, bounce: 0.4)) { drag = .zero }
             }
+    }
+}
+
+/// ⌘, M and G held together, read from the system's key state (no permission needed, and it works
+/// whichever app is in front).
+enum GolfKeys {
+    static func held() -> Bool {
+        CGEventSource.flagsState(.combinedSessionState).contains(.maskCommand)
+            && CGEventSource.keyState(.combinedSessionState, key: 0x2E) // M
+            && CGEventSource.keyState(.combinedSessionState, key: 0x05) // G
     }
 }
 

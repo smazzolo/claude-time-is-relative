@@ -147,6 +147,8 @@ struct GemStats {
     var holes: [GemHole] = []   // oldest first
     var today: [GemHole] = []
     var now = Date()
+    /// Pebbles by project, the last 30 days: where the estimates fall short most.
+    var pebblesByProject: [String: Int] = [:]
 
     init(_ tasks: [PastTask], now: Date = Date()) {
         self.now = now
@@ -156,6 +158,7 @@ struct GemStats {
             let gem = Gem(outcome)
             let points = gem.isGem ? gem.points + 25 * min(streak, GemStats.maxStreakBonus) : 0
             holes.append(GemHole(start: t.start, end: t.start + t.real, gem: gem, points: points, streakBefore: streak))
+            if gem == .pebble, t.start > now.timeIntervalSince1970 - 30 * 86400 { pebblesByProject[t.project, default: 0] += 1 }
             streak = gem.isGem ? streak + 1 : 0
         }
         let dayStart = Calendar.current.startOfDay(for: now).timeIntervalSince1970
@@ -385,7 +388,8 @@ struct GemsCard: View {
                 }
                 .frame(maxWidth: .infinity)
             }
-            Text("Ogni task con la stima di Claude è una buca e la stima è il suo par. Una gemma vale i suoi punti più 25 per ogni gemma di fila prima, fino a +250.")
+            GemsGuide(stats: stats)
+            Text("Come si contano: ogni task con la stima di Claude è una buca e la stima è il suo par. Una gemma vale i suoi punti più 25 per ogni gemma di fila prima, fino a +250.")
                 .font(.system(size: 10.5)).foregroundStyle(.secondary)
         }
     }
@@ -402,4 +406,80 @@ struct GemsCard: View {
     }
 
     private func grouped(_ n: Int) -> String { n.formatted(.number.locale(Locale(identifier: "it_IT"))) }
+}
+
+/// What the gems are for: what they measure, what yours say now (with something to do about it)
+/// and a goal to keep.
+struct GemsGuide: View {
+    let stats: GemStats
+    /// Gems in the last 18 holes: from here on the estimates are good enough to plan with.
+    static let goal = 0.7
+
+    var body: some View {
+        let recent = Array(stats.holes.suffix(GemStats.roundHoles))
+        let gems = recent.filter(\.gem.isGem).count
+        let share = recent.isEmpty ? 0 : Double(gems) / Double(recent.count)
+        HStack(alignment: .top, spacing: 12) {
+            block("💡 A cosa servono",
+                  "Misurano quanto puoi fidarti del ⏱ che Claude scrive all'inizio di ogni risposta. Non danno un voto a te né a Claude: dicono se quel «~10 min» è un tempo su cui puoi organizzarti.")
+            block("🔎 Cosa ti dicono adesso", reading(recent) + worstProject)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("🎯 Il fine").font(.system(size: 12, weight: .bold))
+                Text("Tenere almeno il \(safeInt(GemsGuide.goal * 100))% di gemme nelle ultime \(GemStats.roundHoles) buche: vuol dire stime su cui puoi pianificare la giornata.")
+                    .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.primary.opacity(0.07))
+                        Capsule().fill(share >= GemsGuide.goal ? Pace.green.gradient : Pace.yellow.gradient)
+                            .frame(width: max(8, geo.size.width * share))
+                        Rectangle().fill(Color.primary.opacity(0.55)).frame(width: 2)
+                            .offset(x: geo.size.width * GemsGuide.goal - 1)
+                    }
+                }
+                .frame(height: 9)
+                Text(recent.isEmpty ? "Ancora nessuna buca."
+                     : "Sei al \(safeInt(share * 100))%: \(gems) gemme su \(recent.count) buche\(share >= GemsGuide.goal ? ", obiettivo raggiunto" : "").")
+                    .font(.system(size: 11, weight: .semibold))
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
+        }
+    }
+
+    /// The reading of the last holes, with a piece of advice.
+    private func reading(_ recent: [GemHole]) -> String {
+        let n = Double(recent.count)
+        guard recent.count >= 5 else {
+            return "Ancora poche buche (\(recent.count)): dopo 5 stime qui trovi cosa dicono."
+        }
+        let pebbles = Double(recent.filter { $0.gem == .pebble }.count) / n
+        let sapphires = Double(recent.filter { $0.gem == .sapphire }.count) / n
+        let gems = Double(recent.filter(\.gem.isGem).count) / n
+        if pebbles >= 0.4 {
+            return "Tanti sassi: i task si rivelano più grossi di come li chiedi. Spezzali in passi più piccoli o dai più contesto nel prompt, e le stime torneranno affidabili."
+        }
+        if sapphires >= 0.35 {
+            return "Tanti zaffiri: Claude si tiene largo e finisce prima del previsto. Puoi chiedergli di più in una volta sola."
+        }
+        if gems >= GemsGuide.goal {
+            return "Stime affidabili: usale per organizzarti. Un «~10 min» è un caffè, un «~30 min» una call."
+        }
+        return "Stime a metà: prendile come ordine di grandezza, non come orario preciso."
+    }
+
+    private var worstProject: String {
+        guard let worst = stats.pebblesByProject.max(by: { $0.value < $1.value }), worst.value >= 2 else { return "" }
+        return " Sfora di più in \(worst.key): \(worst.value) sassi negli ultimi 30 giorni."
+    }
+
+    private func block(_ title: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.system(size: 12, weight: .bold))
+            Text(text).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
+    }
 }

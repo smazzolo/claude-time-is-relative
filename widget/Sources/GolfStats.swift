@@ -213,7 +213,7 @@ struct GolfStats {
             GolfAchievement(id: "curious", emoji: "🟢", title: "Curioso", how: "8 clic sul pallino", earned: dotClicks >= 8),
             GolfAchievement(id: "nice", emoji: "😏", title: "Nice", how: "69 clic sul pallino", earned: dotClicks >= 69),
             GolfAchievement(id: "unlocked", emoji: "🔓", title: "Sbloccato", how: "apri il minigolf", earned: unlocked),
-            GolfAchievement(id: "slide", emoji: "🛝", title: "Scorciatoia", how: "scopri l'altra strada", earned: unlockedBySlide),
+            GolfAchievement(id: "slide", emoji: "⌨️", title: "Scorciatoia", how: "scopri l'altra strada", earned: unlockedBySlide),
             GolfAchievement(id: "first", emoji: "⛳", title: "Prima buca", how: "fai una buca", earned: holes >= 1),
             GolfAchievement(id: "ace", emoji: "🎯", title: "Ace", how: "buca al primo tiro", earned: aces >= 1),
             GolfAchievement(id: "bank", emoji: "🎱", title: "Di sponda", how: "buca con una sponda", earned: bestCushions >= 1),

@@ -6,6 +6,7 @@ La versione di task-eta usata da Starcks: branch `starcks`, partita dal commit `
 
 | Tag | Cosa porta |
 |---|---|
+| `yako-v2.5` | Gemme delle stime, sul Mac e sull'iPhone, con la spiegazione di a cosa servono. Il minigolf si sblocca in due soli modi: il 101° clic, o il pallino trascinato tenendo ⌘ M G |
 | `yako-v2.4` | Il dinosauro delle 69 sponde: "Coming soon" |
 | `yako-v2.3` | Widget per iPhone. Il pallino conta ogni clic e lo ricorda, sussulta, mostra il numero e suona; tappe a 8, 69 e 101, oppure lo sblocco a scorrimento. Il minigolf diventa un gioco: par, punti, serie, quasi-buche, sfida del giorno, traguardi, e una sezione nella dashboard |
 | `yako-v2.2` | Tiri di sponda; esultanza più euforica (fanfara, voci cantate, audio tuo) |
@@ -57,7 +58,7 @@ Durano 3,5 secondi nella riga. Con "Riduci movimento" resta solo il timbro.
   - ore per giorno, tempo per progetto e per modello;
   - la mappa di giorni e orari;
   - lo storico, con la ricerca e il link alla chat;
-  - il minigolf (v2.3). Prima dello sblocco c'è solo un indizio, con i clic fatti su 101. Dopo, ci sono partite, buche, serie, record di sponde, punti, tiri per buca, quasi-buche, buca più veloce, la sfida di oggi, le buche per par, le 5 migliori partite e i traguardi.
+  - "Il gioco": le gemme delle stime (v2.5) e, accanto, il minigolf (v2.3). Il minigolf, prima dello sblocco c'è solo un indizio, con i clic fatti su 101. Dopo, ci sono partite, buche, serie, record di sponde, punti, tiri per buca, quasi-buche, buca più veloce, la sfida di oggi, le buche per par, le 5 migliori partite e i traguardi.
 - Il periodo si sceglie: 7 giorni, 30 giorni o tutto.
 - Si apre con il doppio clic sull'intestazione del pannello o della tendina, dalla rotellina e dal menu TaskETA (⌘D).
 - Legge l'indice solo quando la apri e lo libera quando la chiudi.
@@ -79,6 +80,30 @@ Durano 3,5 secondi nella riga. Con "Riduci movimento" resta solo il timbro.
   - "Nuovo codice" chiude fuori gli script vecchi.
 - Per vederlo solo mentre programmi: una Full immersione con la sua schermata di blocco e la sua pagina Home.
 
+## Gemme delle stime (v2.5)
+
+- **Le stime diventano un giro di golf.** Ogni task con la stima di Claude è una buca, e la stima è il suo par:
+
+  | Esito della stima | Buca | Gemma | Punti |
+  |---|---|---|---|
+  | centrata | Hole in one | 💎 diamante | 300 |
+  | più veloce della forchetta | Birdie | zaffiro | 150 |
+  | dentro la forchetta | Par | smeraldo | 100 |
+  | oltre la forchetta | Bogey | sasso | 0 |
+
+- **Sopra le gemme:**
+  - ogni gemma vale 25 punti in più per ogni gemma di fila prima, fino a +250;
+  - nove livelli, da Principiante a Leggenda del green;
+  - giri da 18 buche, la serie e la sfida del giorno.
+- **A cosa servono:** misurano quanto puoi fidarti del ⏱ di Claude, non danno un voto a te né a Claude. Nella dashboard ci sono tre parti:
+  - "A cosa servono";
+  - "Cosa ti dicono adesso": una lettura delle ultime 18 buche con un consiglio pratico (tanti sassi vogliono dire task più grossi di come li chiedi, da spezzare; tanti zaffiri, che puoi chiedere di più in una volta) e il progetto in cui le stime sforano di più;
+  - "Il fine": tenere almeno il 70% di gemme nelle ultime 18 buche, con una barra che mostra dove sei.
+- **Dove si vedono:**
+  - nella dashboard, sotto "Il gioco", accanto al minigolf;
+  - sull'iPhone, nel widget.
+- **Niente viene salvato:** tutto si ricava dall'indice di task-eta.
+
 ## Easter egg: il pallino e il minigolf
 
 **Il pallino di "in corso"** (v2, rivisto in v2.3)
@@ -87,7 +112,7 @@ Durano 3,5 secondi nella riga. Con "Riduci movimento" resta solo il timbro.
 - Suona a ogni clic: un "plop" breve se lo tocchi, un "boing" se lo tieni premuto. La nota sale di circa due ottave fino al 101.
 - All'8° clic un pallino schizza e rimbalza per tutto il box per 8 secondi. Al 69° ne partono 69.
 - Al 101° clic, o al primo dopo, se l'hai superato: 101 pallini, "Oh yeah! John Cena!" e il minigolf si sblocca per sempre.
-- L'altra strada (v2.3): tieni premuto il pallino e trascinalo lungo "in corso", fino alla fine di "corso". Il pallino ti segue, e arrivato in fondo il minigolf si sblocca con la stessa festa. Se lasci prima, torna al suo posto.
+- L'altra strada (v2.5): trascina il pallino tenendo premuti ⌘, M e G insieme, e il minigolf si sblocca con la stessa festa. Il pallino segue il puntatore e, se lasci senza i tasti, torna al suo posto. Quando premi il pallino bloccato TaskETA passa in primo piano, così ⌘M e le lettere non arrivano all'app davanti. (In v2.3 si sbloccava scorrendo lungo "in corso": non più.)
 
 **Il minigolf** (v2.1)
 - Tieni premuto il pallino e tira, come una fionda: la linea di tiro è verde, gialla o rossa secondo la potenza.
@@ -157,4 +182,5 @@ Per installarla, chiudi la TaskETA in esecuzione, copia `widget/build/TaskETA.ap
 - `TASKETA_DEBUG_CELEBRATE=1`: le quattro animazioni ogni 5 secondi.
 - `TASKETA_DEBUG_TOAST=1`: un avviso di ogni tipo all'avvio.
 - `TASKETA_DEBUG_GOLF=1`: minigolf sbloccato senza salvarlo, e partite di esempio nella dashboard.
+- `TASKETA_DEBUG_GEMS=1`: una giornata di gemme di esempio nella dashboard.
 - `TASKETA_DEBUG_DIR=cartella`: scrive lo stato e le catture lì, 4 volte al secondo.

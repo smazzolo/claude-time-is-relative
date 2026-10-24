@@ -580,8 +580,8 @@ final class TaskStore: ObservableObject {
         }
     }
 
-    /// The mini golf opens for good: 101 dots and the cheer. By "clic" (the 101st) or "scorrimento"
-    /// (the dot slid to the end of "corso").
+    /// The mini golf opens for good: 101 dots and the cheer. By "clic" (the 101st) or "tasti" (the dot
+    /// dragged while holding ⌘, M and G).
     func unlockGolf(by way: String) {
         guard !golfUnlocked else { return }
         golfUnlocked = true
