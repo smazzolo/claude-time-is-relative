@@ -16,6 +16,7 @@ import SwiftUI
 //   TASKETA_DEBUG_GOLF=1 TaskETA     the app with the mini golf unlocked (not saved)
 //   TaskETA --cheer 0|1|2|3         plays the cheer of a hole off that many cushions, then exits
 //   TaskETA --snapshot F --demo --holeinone N   the panel with the show of a hole off N cushions
+//   TaskETA --snapshot F --demo --dino S        the panel with the dinosaur of the 69th cushion, S seconds in
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let store = TaskStore()
@@ -169,6 +170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 enum Snapshot {
     static func render(to url: URL, dark: Bool, demo: Bool, celebrate: Bool = false) -> Bool {
         let store = celebrate ? TaskStore.celebrationDemo() : demo ? TaskStore.demo() : TaskStore()
+        let dinoFrame = args.firstIndex(of: "--dino").flatMap { $0 + 1 < args.count ? Double(args[$0 + 1]) : nil }
         if args.contains("--compact") {
             store.compact = true
             store.blink(waiting: false)
@@ -178,6 +180,7 @@ enum Snapshot {
         let cushions = args.firstIndex(of: "--holeinone").flatMap { $0 + 1 < args.count ? Int(args[$0 + 1]) : nil }
         let view = PanelView(store: store, scrolls: false)
             .overlay { if let cushions { HoleInOne(start: Date().timeIntervalSince1970 - 1.1, shots: 1, cushions: cushions) } }
+            .overlay { if let dinoFrame { DinoComingSoon(start: Date().timeIntervalSince1970 - dinoFrame) } }
             .background(dark ? Color(white: 0.16) : Color(white: 0.95))
             .environment(\.colorScheme, dark ? .dark : .light)
         let renderer = ImageRenderer(content: view)

@@ -223,6 +223,7 @@ struct GolfStats {
             GolfAchievement(id: "points", emoji: "💯", title: "Mille", how: "1000 punti in tutto", earned: points >= 1000),
             GolfAchievement(id: "daily", emoji: "📅", title: "Sfida del giorno", how: "vinci una sfida", earned: !challengeDays.isEmpty),
             GolfAchievement(id: "daily3", emoji: "🗓️", title: "Tre giorni", how: "sfide 3 giorni di fila", earned: challengeStreak >= 3),
+            GolfAchievement(id: "dino", emoji: "🦖", title: "Coming soon", how: "69 sponde in tutto", earned: totalCushions >= 69),
         ]
     }
 }

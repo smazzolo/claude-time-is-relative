@@ -6,6 +6,7 @@ La versione di task-eta usata da Starcks: branch `starcks`, partita dal commit `
 
 | Tag | Cosa porta |
 |---|---|
+| `yako-v2.4` | Il dinosauro delle 69 sponde: "Coming soon" |
 | `yako-v2.3` | Widget per iPhone. Il pallino conta ogni clic e lo ricorda, sussulta, mostra il numero e suona; tappe a 8, 69 e 101, oppure lo sblocco a scorrimento. Il minigolf diventa un gioco: par, punti, serie, quasi-buche, sfida del giorno, traguardi, e una sezione nella dashboard |
 | `yako-v2.2` | Tiri di sponda; esultanza più euforica (fanfara, voci cantate, audio tuo) |
 | `yako-v2.1` | Minigolf dietro il pallino di "in corso" |
@@ -100,7 +101,8 @@ Durano 3,5 secondi nella riga. Con "Riduci movimento" resta solo il timbro.
 - "😱 Uuuh!" e un suono quando la pallina sfiora la buca senza entrarci: sono le quasi-buche.
 - La sfida del giorno cambia ogni giorno: almeno 2 sponde, 2 tiri esatti, hole in one, 1 sponda esatta, buca in meno di 10 secondi o 3 buche di fila. Anche le sfide hanno la loro serie di giorni.
 - Mentre giochi, in fondo alla lista c'è "🏆 record di sponde  🔥 serie  📅 sfida". Sulla festa della buca compaiono par, punti e serie, più "🏆 Nuovo record di sponde!" e "📅 Sfida del giorno vinta!" quando capita.
-- Traguardi: Curioso, Nice, Sbloccato, Scorciatoia, Prima buca, Ace, Di sponda, Biliardo, Serie da 3, Quasi!, Mille, Sfida del giorno, Tre giorni.
+- Traguardi: Curioso, Nice, Sbloccato, Scorciatoia, Prima buca, Ace, Di sponda, Biliardo, Serie da 3, Quasi!, Mille, Sfida del giorno, Tre giorni, Coming soon.
+- **Il dinosauro** (v2.4): a 69 sponde in tutto, contando tutte le partite, una volta sola, entra un 🦖 con un ruggito e un cartello "Coming soon". Poi lo gira: "Dai tempo al tempo, che nessuno mi sta pagando". Se la quota arriva con una buca, aspetta la fine della festa.
 - Tutto resta nelle preferenze dell'app (le ultime 500 partite); niente esce dal Mac.
 
 **Tiri di sponda** (v2.2): ogni rimbalzo in un tiro è una sponda, e più sponde fai, più è grande la festa.
@@ -146,7 +148,7 @@ python3 -m unittest discover -s tests
 Per installarla, chiudi la TaskETA in esecuzione, copia `widget/build/TaskETA.app` in `~/Applications` e aprila.
 
 **Anteprime**, con `TaskETA.app/Contents/MacOS/TaskETA`:
-- `--snapshot file.png [--dark]` disegna il pannello. Con `--demo` usa task di esempio; con `--celebrate` mostra le quattro animazioni; con `--burst` i 69 pallini; con `--compact` il pannello corto; con `--holeinone N` la festa di una buca con N sponde.
+- `--snapshot file.png [--dark]` disegna il pannello. Con `--demo` usa task di esempio; con `--celebrate` mostra le quattro animazioni; con `--burst` i 69 pallini; con `--compact` il pannello corto; con `--holeinone N` la festa di una buca con N sponde; con `--dino S` il dinosauro dopo S secondi (2 per "Coming soon", 4 per il retro del cartello).
 - `--dashboard-snapshot file.png [--dark]` disegna la dashboard con l'indice vero.
 - `--cheer N` fa sentire l'esultanza di una buca con N sponde (0–3).
 

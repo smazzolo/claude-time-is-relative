@@ -74,6 +74,16 @@ enum JohnCena {
             .first { isRegularFile($0.path) }
     }
 
+    /// The dinosaur's entrance: a roar.
+    static func roar() {
+        NSSound(named: "Submarine")?.play()
+        let line = AVSpeechUtterance(string: "Raaawr!")
+        line.voice = AVSpeechSynthesisVoice.speechVoices().first { $0.name == "Bad News" }
+            ?? AVSpeechSynthesisVoice(language: "en-US")
+        line.preUtteranceDelay = 0.3
+        voice.speak(line)
+    }
+
     /// level 0: a hole; 1-2: off one or two cushions; 3: three or more.
     static func cheer(level: Int = 0) {
         Fanfare.shared.play(level: level)
@@ -195,6 +205,8 @@ final class GolfGame: ObservableObject {
     @Published private(set) var result: GolfResult?
     /// The ball just brushed the hole: "Uuuh!".
     @Published private(set) var nearMissAt: Double?
+    /// The dinosaur of the 69th cushion, once: when it walks in.
+    @Published private(set) var dinoAt: Double?
     /// Record, streak and challenge, shown while playing (read when a game starts and ends).
     @Published private(set) var board = GolfBoard()
     var size: CGSize = .zero
@@ -308,6 +320,17 @@ final class GolfGame: ObservableObject {
                              cushions: cushions, totalCushions: totalCushions, nearMisses: nearMisses)
         stats.save()
         board = GolfBoard(stats)
+        // 69 cushions in all: the dinosaur comes, once, after the hole's own show.
+        if stats.totalCushions >= 69, !UserDefaults.standard.bool(forKey: "dinoSeen") {
+            UserDefaults.standard.set(true, forKey: "dinoSeen")
+            let delay = sunk ? HoleInOne.duration(min(3, cushions)) : 0
+            let at = Date().timeIntervalSince1970 + delay
+            dinoAt = at
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { JohnCena.roar() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay + DinoComingSoon.duration + 0.2) { [weak self] in
+                if self?.dinoAt == at { self?.dinoAt = nil }
+            }
+        }
         return r
     }
 
@@ -399,6 +422,9 @@ struct GolfLayer: View {
                 }
                 if let sunk = game.sunkAt {
                     HoleInOne(start: sunk, shots: game.shots, cushions: game.sunkCushions, result: game.result)
+                }
+                if let dino = game.dinoAt {
+                    DinoComingSoon(start: dino)
                 }
             }
             .onAppear { game.size = geo.size }
@@ -524,5 +550,79 @@ struct HoleInOne: View {
             if level >= 1 { DotBurstView(burst: DotBurst(count: level >= 3 ? 101 : 30, start: start)) }
         }
         .allowsHitTesting(false)
+    }
+}
+
+/// At 69 cushions in all (once): a dinosaur walks in holding a sign, "Coming soon", turns the sign
+/// over ("Dai tempo al tempo, che nessuno mi sta pagando") and walks off.
+struct DinoComingSoon: View {
+    let start: Double
+    static let duration: Double = 8.5
+
+    var body: some View {
+        GeometryReader { geo in
+            TimelineView(.animation) { timeline in
+                let t = timeline.date.timeIntervalSince1970 - start
+                if t >= 0 && t < DinoComingSoon.duration {
+                    VStack(spacing: -4) {
+                        DinoSign(flip: min(180, max(0, (t - 2.4) / 0.7 * 180)))
+                        Text("🦖")
+                            .font(.system(size: 46))
+                            .scaleEffect(x: -1, y: 1) // the emoji faces left: this one walks right
+                    }
+                    .position(x: x(t, width: geo.size.width), y: geo.size.height / 2 - bob(t))
+                    .opacity(min(1, (DinoComingSoon.duration - t) / 0.4))
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// In from the left in 1.6 s, stays, out to the right after 7 s.
+    private func x(_ t: Double, width: CGFloat) -> CGFloat {
+        let mid = width / 2
+        func ease(_ p: Double) -> CGFloat { CGFloat(p * p * (3 - 2 * p)) }
+        if t < 1.6 { return -80 + (mid + 80) * ease(t / 1.6) }
+        if t > 7 { return mid + (mid + 110) * ease(min(1, (t - 7) / 1.5)) }
+        return mid
+    }
+
+    /// A walk bobs; standing, it breathes.
+    private func bob(_ t: Double) -> CGFloat {
+        CGFloat(t < 1.6 || t > 7 ? abs(sin(t * 11)) * 5 : sin(t * 2.2) * 1.5)
+    }
+}
+
+/// The sign on its stick; past 90 degrees of the flip its back shows.
+struct DinoSign: View {
+    let flip: Double
+
+    var body: some View {
+        let back = flip > 90
+        VStack(spacing: 0) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color(white: 0.98))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(Color(red: 0.55, green: 0.38, blue: 0.22), lineWidth: 3))
+                    .shadow(color: .black.opacity(0.25), radius: 3, y: 2)
+                if back {
+                    Text("Dai tempo al tempo,\nche nessuno mi sta pagando")
+                        .font(.system(size: 12.5, weight: .heavy, design: .rounded))
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(Color(white: 0.15))
+                        .scaleEffect(x: -1, y: 1) // the flip mirrors it: mirror it back
+                } else {
+                    Text("Coming soon")
+                        .font(.system(size: 17, weight: .black, design: .rounded))
+                        .foregroundStyle(Color(white: 0.15))
+                }
+            }
+            .frame(width: 200, height: 58)
+            .rotation3DEffect(.degrees(flip), axis: (x: 0, y: 1, z: 0), perspective: 0.45)
+            Rectangle()
+                .fill(Color(red: 0.55, green: 0.38, blue: 0.22))
+                .frame(width: 5, height: 20)
+        }
     }
 }
