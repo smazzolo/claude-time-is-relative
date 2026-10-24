@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var panel: PanelController?
     private var status: StatusController?
     private var notifier: Notifier?
+    private var phone: PhoneServer?
     private var debugTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -40,6 +41,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DashboardController.shared.store = store
         SettingsController.shared.store = store
         SettingsController.shared.prefs = prefs
+        let phone = PhoneServer(store: store, prefs: prefs)
+        prefs.onPhone = { on in phone.apply(on) }
+        SettingsController.shared.phone = phone
+        self.phone = phone
         NSApp.mainMenu = mainMenu()
         notifier?.isWatched = { [weak self] in
             (self?.status?.isListShown ?? false) || (self?.panel?.isOnScreen ?? false)
@@ -53,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.store.celebrateForDebug() }
         }
         if prefs.panelVisible { panel.show() }
+        if prefs.phoneOn { phone.apply(true) }
         if let dir = ProcessInfo.processInfo.environment["TASKETA_DEBUG_DIR"] {
             let url = URL(fileURLWithPath: dir, isDirectory: true)
             debugTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in

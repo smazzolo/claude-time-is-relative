@@ -576,6 +576,8 @@ final class DashboardController: NSObject, NSWindowDelegate {
 struct SettingsView: View {
     @ObservedObject var store: TaskStore
     @ObservedObject var prefs: Prefs
+    @ObservedObject var phone: PhoneServer
+    @State private var scriptNote: String?
 
     var body: some View {
         Form {
@@ -596,6 +598,22 @@ struct SettingsView: View {
             Section("Privacy") {
                 Toggle("Nascondi prompt e titoli (condivisione schermo)", isOn: $store.hidePrompts)
                 Toggle("Mostra le run automatiche (claude -p)", isOn: $store.showAutomated)
+            }
+            Section("iPhone") {
+                Toggle("Widget sull'iPhone (stessa Wi-Fi del Mac)", isOn: $prefs.phoneOn)
+                if prefs.phoneOn {
+                    if let note = phone.note {
+                        Text(note).font(.system(size: 11)).foregroundStyle(.secondary).textSelection(.enabled)
+                    }
+                    HStack {
+                        Button("Copia lo script") { copyScript() }
+                        Button("Mettilo in Scriptable") { saveScript() }
+                            .disabled(!FileManager.default.fileExists(atPath: PhoneScript.iCloudFolder.path))
+                        Button("Nuovo codice") { newToken() }
+                    }
+                    Text(scriptNote ?? "Installa Scriptable sull'iPhone. «Copia lo script» lo mette negli appunti, che passano all'iPhone: incollalo in un nuovo script di Scriptable chiamato TaskETA. Con iCloud attivo in Scriptable, «Mettilo in Scriptable» lo salva da qui.")
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                }
             }
             Section("Sistema") {
                 Toggle("Apri al login", isOn: Binding(get: { prefs.loginOn }, set: { prefs.setLogin($0) }))
@@ -620,22 +638,54 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .frame(width: 470)
     }
+
+    private func copyScript() {
+        guard let text = PhoneScript.text(token: prefs.phoneToken) else {
+            scriptNote = "Script non trovato nell'app: rifai la build."
+            return
+        }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        scriptNote = "Copiato. Sull'iPhone: Scriptable > + > incolla, e chiamalo TaskETA."
+    }
+
+    private func saveScript() {
+        let url = PhoneScript.iCloudFolder.appendingPathComponent("TaskETA.js")
+        guard let text = PhoneScript.text(token: prefs.phoneToken),
+              (try? text.write(to: url, atomically: true, encoding: .utf8)) != nil else {
+            scriptNote = "Non riuscito a scrivere in iCloud Drive > Scriptable."
+            return
+        }
+        scriptNote = "Salvato in iCloud Drive > Scriptable > TaskETA: tra poco è anche sull'iPhone."
+    }
+
+    /// A new code locks out the scripts already on the iPhone: the one in iCloud is rewritten.
+    private func newToken() {
+        prefs.phoneToken = Prefs.newToken()
+        let saved = PhoneScript.iCloudFolder.appendingPathComponent("TaskETA.js")
+        if FileManager.default.fileExists(atPath: saved.path) {
+            saveScript()
+        } else {
+            scriptNote = "Codice nuovo: rimetti lo script sull'iPhone, quello vecchio non entra più."
+        }
+    }
 }
 
 final class SettingsController {
     static let shared = SettingsController()
     var store: TaskStore?
     var prefs: Prefs?
+    var phone: PhoneServer?
     private var window: NSWindow?
 
     func show() {
-        guard let store, let prefs else { return }
+        guard let store, let prefs, let phone else { return }
         if window == nil {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 470, height: 520),
                                   styleMask: [.titled, .closable], backing: .buffered, defer: false)
             window.title = "Impostazioni di TaskETA"
             window.isReleasedWhenClosed = false
-            let host = NSHostingController(rootView: SettingsView(store: store, prefs: prefs))
+            let host = NSHostingController(rootView: SettingsView(store: store, prefs: prefs, phone: phone))
             host.sizingOptions = .preferredContentSize
             window.contentViewController = host
             window.center()

@@ -1,0 +1,254 @@
+import AppKit
+import Network
+import SystemConfiguration
+
+/// The iPhone widget's source. With "iPhone sulla stessa Wi-Fi" on (off by default) a small HTTP
+/// server answers `GET /status` on port 8765 with the menu bar's counts and the visible tasks, for
+/// the Scriptable widget in widget/iphone/. Only devices on one of this Mac's own networks get an
+/// answer, and only with the token: away from that Wi-Fi the iPhone cannot reach it at all.
+final class PhoneServer: ObservableObject {
+    static let port: UInt16 = 8765
+    /// What the settings show under the switch: the address, or why the server is not running.
+    @Published private(set) var note: String?
+    @Published private(set) var listening = false
+
+    private let store: TaskStore
+    private let prefs: Prefs
+    private var listener: NWListener?
+    private let queue = DispatchQueue(label: "io.github.matteoikarieth96.TaskETA.phone")
+
+    init(store: TaskStore, prefs: Prefs) {
+        self.store = store
+        self.prefs = prefs
+    }
+
+    /// The address the widget calls: this Mac's Bonjour name, which follows it when its IP changes.
+    static var address: String {
+        let name = SCDynamicStoreCopyLocalHostName(nil) as String? ?? "localhost"
+        return "http://\(name).local:\(port)"
+    }
+
+    func apply(_ on: Bool) { on ? start() : stop() }
+
+    private func start() {
+        guard listener == nil, let port = NWEndpoint.Port(rawValue: Self.port) else { return }
+        do {
+            let parameters = NWParameters.tcp
+            parameters.allowLocalEndpointReuse = true
+            let listener = try NWListener(using: parameters, on: port)
+            listener.stateUpdateHandler = { [weak self] state in
+                DispatchQueue.main.async { self?.update(state) }
+            }
+            listener.newConnectionHandler = { [weak self] connection in self?.accept(connection) }
+            listener.start(queue: queue)
+            self.listener = listener
+        } catch {
+            note = "Non riesco ad aprire la porta \(Self.port): \(error.localizedDescription)"
+        }
+    }
+
+    private func stop() {
+        listener?.cancel()
+        listener = nil
+        listening = false
+        note = nil
+    }
+
+    private func update(_ state: NWListener.State) {
+        switch state {
+        case .ready:
+            listening = true
+            note = "In ascolto su \(Self.address)"
+        case .failed(let error):
+            listening = false
+            note = "Server fermo: \(error.localizedDescription)"
+            listener?.cancel()
+            listener = nil
+        case .cancelled:
+            listening = false
+        default:
+            break
+        }
+    }
+
+    // MARK: - HTTP
+
+    private func accept(_ connection: NWConnection) {
+        guard Self.onOwnNetwork(connection.endpoint) else {
+            connection.cancel()
+            return
+        }
+        connection.start(queue: queue)
+        // A client that never finishes its request is dropped (cancelling twice is harmless).
+        queue.asyncAfter(deadline: .now() + 5) { connection.cancel() }
+        receive(connection, Data())
+    }
+
+    private func receive(_ connection: NWConnection, _ buffer: Data) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { [weak self] data, _, done, error in
+            guard let self else { return connection.cancel() }
+            var buffer = buffer
+            if let data { buffer.append(data) }
+            if let end = buffer.range(of: Data("\r\n\r\n".utf8)) {
+                self.respond(connection, head: String(decoding: buffer[..<end.lowerBound], as: UTF8.self))
+            } else if done || error != nil || buffer.count > 16_384 {
+                connection.cancel()
+            } else {
+                self.receive(connection, buffer)
+            }
+        }
+    }
+
+    private func respond(_ connection: NWConnection, head: String) {
+        let lines = head.components(separatedBy: "\r\n")
+        let request = lines.first?.split(separator: " ") ?? []
+        guard request.count >= 2, request[0] == "GET" else {
+            return send(connection, 405, ["error": "solo GET"])
+        }
+        let path = request[1].split(separator: "?", maxSplits: 1).first.map(String.init) ?? ""
+        guard path == "/status" else { return send(connection, 404, ["error": "non trovato"]) }
+        let auth = lines.dropFirst().first { $0.lowercased().hasPrefix("authorization:") }
+            .map { $0.dropFirst("authorization:".count).trimmingCharacters(in: .whitespaces) } ?? ""
+        // The store and the token live on the main thread.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return connection.cancel() }
+            guard auth == "Bearer \(self.prefs.phoneToken)" else {
+                return self.queue.async { self.send(connection, 401, ["error": "codice sbagliato"]) }
+            }
+            let body = self.status()
+            self.queue.async { self.send(connection, 200, body) }
+        }
+    }
+
+    private func send<T: Encodable>(_ connection: NWConnection, _ code: Int, _ value: T) {
+        let body = (try? JSONEncoder().encode(value)) ?? Data("{}".utf8)
+        let reason = [200: "OK", 401: "Unauthorized", 404: "Not Found", 405: "Method Not Allowed"][code] ?? "Error"
+        let head = "HTTP/1.1 \(code) \(reason)\r\nContent-Type: application/json; charset=utf-8\r\n"
+            + "Content-Length: \(body.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+        connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in connection.cancel() })
+    }
+
+    // MARK: - what the widget gets
+
+    /// The menu bar's numbers (running, waiting, finished in the last hour, the longest running
+    /// task and its pace) and the visible tasks in the list's order, names hidden like the list's.
+    func status() -> PhoneStatus {
+        let now = store.now
+        let visible = store.visible
+        let running = visible.filter { $0.state == .running || $0.state == .background }
+        let longest = running.max { $0.elapsed(at: now) < $1.elapsed(at: now) }
+        let task = { (item: TaskItem) in
+            PhoneTask(name: item.shownName(hidePrompts: self.store.hidePrompts), folder: item.folderText,
+                      state: "\(item.state)", elapsed: item.elapsed(at: now), estimate: item.estimate,
+                      low: item.range?.low, high: item.range?.high, pace: item.pace(at: now).name,
+                      over: item.overrunText(at: now, short: true),
+                      waiting: item.state == .waiting ? item.waitingText(hidePrompts: self.store.hidePrompts) : nil)
+        }
+        return PhoneStatus(mac: SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Mac", now: now,
+                           running: running.count, waiting: store.waitingCount,
+                           done: visible.filter { $0.state == .done }.count,
+                           longest: longest.map(task), tasks: visible.prefix(8).map(task))
+    }
+
+    // MARK: - same network
+
+    /// True for a client on one of this Mac's networks: its address inside the subnet of one of
+    /// the Mac's interfaces (the Wi-Fi, Ethernet, the loopback). Anything farther gets no answer.
+    static func onOwnNetwork(_ endpoint: NWEndpoint) -> Bool {
+        guard case let .hostPort(host, _) = endpoint else { return false }
+        switch host {
+        case .ipv4(let address):
+            return inOwnSubnet([UInt8](address.rawValue))
+        case .ipv6(let address):
+            if let v4 = address.asIPv4 { return inOwnSubnet([UInt8](v4.rawValue)) }
+            return inOwnSubnet([UInt8](address.rawValue))
+        default:
+            return false
+        }
+    }
+
+    static func inOwnSubnet(_ remote: [UInt8]) -> Bool {
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0, let first = list else { return false }
+        defer { freeifaddrs(list) }
+        for pointer in sequence(first: first, next: { $0.pointee.ifa_next }) {
+            let entry = pointer.pointee
+            guard entry.ifa_flags & UInt32(IFF_UP) != 0, let addr = entry.ifa_addr, let mask = entry.ifa_netmask
+            else { continue }
+            let family = Int32(addr.pointee.sa_family)
+            let own, bits: [UInt8]
+            if family == AF_INET, remote.count == 4 {
+                own = addr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { withUnsafeBytes(of: $0.pointee.sin_addr) { Array($0) } }
+                bits = mask.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { withUnsafeBytes(of: $0.pointee.sin_addr) { Array($0) } }
+            } else if family == AF_INET6, remote.count == 16 {
+                own = addr.withMemoryRebound(to: sockaddr_in6.self, capacity: 1) { withUnsafeBytes(of: $0.pointee.sin6_addr) { Array($0) } }
+                bits = mask.withMemoryRebound(to: sockaddr_in6.self, capacity: 1) { withUnsafeBytes(of: $0.pointee.sin6_addr) { Array($0) } }
+            } else {
+                continue
+            }
+            if sameSubnet(remote, own, mask: bits) { return true }
+        }
+        return false
+    }
+
+    /// The two addresses agree on every bit of the mask. A mask shorter than a /8 (or /48 for
+    /// IPv6) would let half the internet in, so it never counts.
+    static func sameSubnet(_ a: [UInt8], _ b: [UInt8], mask: [UInt8]) -> Bool {
+        guard a.count == b.count, mask.count == a.count else { return false }
+        let prefix = mask.reduce(0) { $0 + $1.nonzeroBitCount }
+        guard prefix >= (a.count == 4 ? 8 : 48) else { return false }
+        return zip(zip(a, b), mask).allSatisfy { pair, m in pair.0 & m == pair.1 & m }
+    }
+}
+
+struct PhoneStatus: Encodable {
+    var v = 1
+    var mac: String
+    var now: Double
+    var running: Int
+    var waiting: Int
+    var done: Int        // finished in the last hour, as in the menu bar
+    var longest: PhoneTask?
+    var tasks: [PhoneTask]
+}
+
+struct PhoneTask: Encodable {
+    var name: String     // the session title or the prompt, "Task in <folder>" with prompts hidden
+    var folder: String
+    var state: String    // waiting, running, background, stale, done
+    var elapsed: Double  // seconds, without the time the task waited for you
+    var estimate: Double?
+    var low: Double?
+    var high: Double?
+    var pace: String     // green, yellow, red, grey, neutral
+    var over: String?    // "+10 min (×6)" once past the estimate
+    var waiting: String? // what the session waits for
+}
+
+extension Pace {
+    var name: String {
+        switch self {
+        case .green: return "green"
+        case .yellow: return "yellow"
+        case .red: return "red"
+        case .grey: return "grey"
+        case .neutral: return "neutral"
+        }
+    }
+}
+
+/// The Scriptable script with this Mac's address and token already in it.
+enum PhoneScript {
+    /// Scriptable's folder in iCloud Drive, there once Scriptable runs on the iPhone with iCloud on.
+    static var iCloudFolder: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Mobile Documents/iCloud~dk~simonbs~Scriptable/Documents", isDirectory: true)
+    }
+
+    static func text(token: String) -> String? {
+        guard let url = Bundle.main.url(forResource: "TaskETA", withExtension: "js"),
+              let template = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        return template.replacingOccurrences(of: "__TASKETA_URL__", with: PhoneServer.address)
+            .replacingOccurrences(of: "__TASKETA_TOKEN__", with: token)
+    }
+}

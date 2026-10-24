@@ -61,11 +61,23 @@ final class Prefs: ObservableObject {
     @Published var notifyMode: NotifyMode {
         didSet { UserDefaults.standard.set(notifyMode.rawValue, forKey: "notifyMode") }
     }
+    /// The local server for the iPhone widget (PhoneServer), off until you turn it on.
+    @Published var phoneOn: Bool {
+        didSet {
+            UserDefaults.standard.set(phoneOn, forKey: "phoneOn")
+            onPhone?(phoneOn)
+        }
+    }
+    /// The code the iPhone widget sends with each request; a new one locks out the old scripts.
+    @Published var phoneToken: String {
+        didSet { UserDefaults.standard.set(phoneToken, forKey: "phoneToken") }
+    }
     @Published private(set) var loginOn = false
     @Published private(set) var loginNote: String?
     /// Set when macOS blocks the notifications.
     @Published var notifyNote: String?
     var onPanel: ((Bool) -> Void)?
+    var onPhone: ((Bool) -> Void)?
 
     init() {
         let defaults = UserDefaults.standard
@@ -74,7 +86,15 @@ final class Prefs: ObservableObject {
         notifyDone = defaults.object(forKey: "notifyDone") as? Bool ?? true
         notifyWaiting = defaults.object(forKey: "notifyWaiting") as? Bool ?? true
         notifyMode = defaults.string(forKey: "notifyMode").flatMap(NotifyMode.init(rawValue:)) ?? .watching
+        phoneOn = defaults.object(forKey: "phoneOn") as? Bool ?? false
+        phoneToken = defaults.string(forKey: "phoneToken") ?? Prefs.newToken()
+        defaults.set(phoneToken, forKey: "phoneToken")
         readLogin()
+    }
+
+    /// 20 random hex characters (80 bits, from the system's secure generator).
+    static func newToken() -> String {
+        String((0..<20).map { _ in "0123456789abcdef".randomElement()! })
     }
 
     func setLogin(_ on: Bool) {
