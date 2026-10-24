@@ -148,6 +148,10 @@ enum DashDebug {
         .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
     /// The snapshot draws no scroll views (they come out as placeholders): lists show what fits.
     static let snapshot = CommandLine.arguments.contains("--dashboard-snapshot")
+    /// TASKETA_DEBUG_GOLF: the mini golf unlocked (not saved) and sample games in the dashboard.
+    static let golf = ProcessInfo.processInfo.environment["TASKETA_DEBUG_GOLF"] != nil
+    /// TASKETA_DEBUG_GEMS: a sample day of gems in the dashboard.
+    static let gems = ProcessInfo.processInfo.environment["TASKETA_DEBUG_GEMS"] != nil
 }
 
 final class DashGridModel: ObservableObject {
@@ -684,7 +688,7 @@ struct DashWidgetView: View {
         case .history: HistoryWidget(model: model, size: size)
         case .funStats: FunStatsWidget(model: model, size: size)
         case .gems:
-            GemsWidget(stats: ProcessInfo.processInfo.environment["TASKETA_DEBUG_GEMS"] != nil ? GemStats.sample() : GemStats(model.all),
+            GemsWidget(stats: DashDebug.gems ? GemStats.sample() : GemStats(model.all),
                        size: size)
         case .minigolf:
             MinigolfWidget(store: DashboardController.shared.store, played: model.all.filter { $0.estimate != nil }.count, size: size)

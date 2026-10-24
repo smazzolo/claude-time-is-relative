@@ -82,9 +82,6 @@ struct ClaudeScore: Equatable {
     }
 
     static let window = 18
-    /// Legacy names of the kinds in older index entries (LEGACY_KINDS in task_eta.py).
-    static let legacyKinds = ["veloce": "quick", "medio": "medium", "lungo": "long", "agenti": "agents"]
-
     var marks: [Mark] = []
 
     init(marks: [Mark] = []) { self.marks = marks }
@@ -93,7 +90,7 @@ struct ClaudeScore: Equatable {
         for t in tasks.sorted(by: { $0.start < $1.start }) {
             guard !t.interrupted, let claudeEst = t.estimate, let raw = t.kind,
                   let offer = HookOffer.of(t, in: offers) else { continue }
-            let kind = ClaudeScore.legacyKinds[raw] ?? raw
+            let kind = legacyKinds[raw] ?? raw
             guard var line = offer.kinds[kind] else { continue }
             // Two lines for subagents: Claude's own number only says which of the two it copied.
             if kind == "agents", let brief = offer.brief, abs(claudeEst - brief.est) < abs(claudeEst - line.est) { line = brief }
@@ -101,10 +98,15 @@ struct ClaudeScore: Equatable {
         }
     }
 
+    /// The app's one rule (outcomeOf): past the range Claude was short, under it long.
     static func mark(real: Double, _ line: HookOffer.Line) -> Mark {
-        if abs(real - line.est) <= max(10, line.est * 0.08) { return .hit }
-        let low = line.low ?? line.est * 0.7, high = line.high ?? line.est * 1.5
-        return real > high ? .short : real < low ? .long : .inside
+        let range = line.low.flatMap { low in line.high.map { (low, $0) } }
+        switch outcomeOf(real: real, estimate: line.est, range: range) {
+        case .exact: return .hit
+        case .onTime: return .inside
+        case .slower: return .short
+        case .faster: return .long
+        }
     }
 
     var last: ArraySlice<Mark> { marks.suffix(ClaudeScore.window) }
@@ -393,7 +395,7 @@ final class CampoNow {
     private var key = ""
     private var cached: CampoEngine?
 
-    static var indexURL: URL { TaskStore.defaultDir.deletingLastPathComponent().appendingPathComponent("index.json") }
+    static var indexURL: URL { TaskStore.indexURL }
 
     func engine(_ index: URL = CampoNow.indexURL) -> CampoEngine {
         let offers = index.deletingLastPathComponent().appendingPathComponent("suggestions.jsonl")

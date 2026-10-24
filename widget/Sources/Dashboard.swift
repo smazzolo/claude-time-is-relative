@@ -393,41 +393,6 @@ extension Outcome {
     static let dashOrder: [Outcome] = [.exact, .faster, .onTime, .slower]
 }
 
-private struct DashCardBareKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
-extension EnvironmentValues {
-    /// Set by a widget that draws its own frame and title around a whole card (the game's).
-    var dashCardBare: Bool {
-        get { self[DashCardBareKey.self] }
-        set { self[DashCardBareKey.self] = newValue }
-    }
-}
-
-struct DashCard<Content: View>: View {
-    let title: String
-    @ViewBuilder let content: Content
-    @Environment(\.dashCardBare) private var bare
-
-    var body: some View {
-        if bare {
-            VStack(alignment: .leading, spacing: 10) { content }
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-        } else {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
-                content
-            }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.regularMaterial))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
-        }
-    }
-}
-
 struct DashboardView: View {
     @ObservedObject var model: DashboardModel
 
@@ -1273,7 +1238,7 @@ final class DashboardController: NSObject, NSWindowDelegate {
     func show() {
         guard let store else { return }
         if window == nil {
-            let model = DashboardModel(indexURL: store.dir.deletingLastPathComponent().appendingPathComponent("index.json"),
+            let model = DashboardModel(indexURL: store.indexURL,
                                        chatLink: { [weak store] cli in store?.appSession(forCLI: cli)?.id.flatMap {
                                            URL(string: "claude://code/continue?session=\($0)") } })
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 820),
@@ -1352,7 +1317,7 @@ struct SettingsView: View {
             }
             Section("Sistema") {
                 Toggle("Apri al login", isOn: Binding(get: { prefs.loginOn }, set: { prefs.setLogin($0) }))
-                ForEach([prefs.loginNote, prefs.notifyNote].compactMap { $0 }, id: \.self) { note in
+                if let note = prefs.loginNote {
                     Text(note).font(.system(size: 11)).foregroundStyle(.secondary)
                 }
                 HStack {
@@ -1443,24 +1408,23 @@ struct MinigolfCard: View {
     let store: TaskStore?
     /// The holes played in the estimates game: they open the ice and the billiards.
     let played: Int
+    var stats = GolfStats.forDashboard()
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let s = CampoStyle(scheme)
-        let sample = ProcessInfo.processInfo.environment["TASKETA_DEBUG_GOLF"] != nil
-        let stats = sample ? GolfStats.sample() : GolfStats.load()
-        let unlocked = sample || (store?.golfUnlocked ?? false)
+        let unlocked = DashDebug.golf || (store?.golfUnlocked ?? false)
         let clicks = store?.dotClicks ?? 0
         // "scorrimento": the slide along "in corso" of v2.3, the shortcut before the keys.
-        let bySlide = ["tasti", "scorrimento"].contains(UserDefaults.standard.string(forKey: "golfUnlockedBy") ?? "")
+        let byKeys = ["tasti", "scorrimento"].contains(UserDefaults.standard.string(forKey: "golfUnlockedBy") ?? "")
         VStack(alignment: .leading, spacing: 16) {
             if !unlocked && stats.games.isEmpty {
                 HStack(spacing: 14) {
                     CampoLock(size: 24)
                     VStack(alignment: .leading, spacing: 5) {
                         Text("Nel pallino verde di «in corso» si nasconde qualcosa.").font(CampoFont.display(16)).foregroundStyle(s.ink)
-                        Text("Clic finora: \(clicks) di 101. A 101 si apre il minigolf.").font(CampoFont.text(11.5)).foregroundStyle(s.muted)
-                        CampoBar(share: Double(clicks) / 101).frame(maxWidth: 280)
+                        Text("Clic finora: \(clicks) di \(TaskStore.golfClicks). A \(TaskStore.golfClicks) si apre il minigolf.").font(CampoFont.text(11.5)).foregroundStyle(s.muted)
+                        CampoBar(share: Double(clicks) / Double(TaskStore.golfClicks)).frame(maxWidth: 280)
                     }
                 }
                 .padding(12)
@@ -1525,7 +1489,7 @@ struct MinigolfCard: View {
             VStack(alignment: .leading, spacing: 7) {
                 Text("TRAGUARDI").campoEyebrow(s)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 165), spacing: 10)], spacing: 10) {
-                    ForEach(stats.achievements(dotClicks: clicks, unlocked: unlocked, unlockedBySlide: bySlide)) { a in
+                    ForEach(stats.achievements(dotClicks: clicks, unlocked: unlocked, unlockedByKeys: byKeys)) { a in
                         CampoPlaque(title: a.title, how: a.how, earned: a.earned)
                     }
                 }
@@ -1599,21 +1563,20 @@ struct MinigolfWidget: View {
     let size: WidgetSize
 
     var body: some View {
-        let sample = ProcessInfo.processInfo.environment["TASKETA_DEBUG_GOLF"] != nil
-        let stats = sample ? GolfStats.sample() : GolfStats.load()
-        let locked = !(sample || (store?.golfUnlocked ?? false)) && stats.games.isEmpty
+        let stats = GolfStats.forDashboard()
+        let locked = !(DashDebug.golf || (store?.golfUnlocked ?? false)) && stats.games.isEmpty
         let clicks = store?.dotClicks ?? 0
         if size.height >= 2 {
             CampoPlate(title: "Minigolf", subtitle: locked ? "Il prato del circolo, da sbloccare" : "Il prato del circolo, par 3") {
                 if DashDebug.snapshot {
-                    MinigolfCard(store: store, played: played)
+                    MinigolfCard(store: store, played: played, stats: stats)
                 } else {
-                    ScrollView { MinigolfCard(store: store, played: played).padding(.trailing, 8) }
+                    ScrollView { MinigolfCard(store: store, played: played, stats: stats).padding(.trailing, 8) }
                 }
             }
         } else {
             CampoPlate(title: "Minigolf",
-                       subtitle: locked ? "da sbloccare: clic finora \(clicks) di 101"
+                       subtitle: locked ? "da sbloccare: clic finora \(clicks) di \(TaskStore.golfClicks)"
                            : "\(stats.games.count) partite, \(stats.holes) buche, \(CampoData.grouped(stats.points)) punti",
                        compact: true) {
                 MinigolfLine(text: locked ? "Nel pallino verde di «in corso» si nasconde qualcosa."

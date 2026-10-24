@@ -6,18 +6,25 @@ import SwiftUI
 // task-eta hooks write in ~/.claude/task-eta/live/.
 //
 //   TaskETA                         the app (menu bar count + desktop panel)
-//   TaskETA --login on|off          open at login, then exit (used by build.sh)
-//   TaskETA --snapshot FILE.png [--dark] [--demo]   render the panel to a PNG, then exit
+//   TaskETA --login on|off          open at login, then exit (used by install.py)
+//   TaskETA --snapshot FILE.png [--dark] [--demo | --celebrate] [--compact] [--burst]
+//                                   render the panel to a PNG (example tasks, the four celebrations,
+//                                   the short panel, the 69 dots), then exit
+//   TaskETA --dashboard-snapshot FILE.png [--dark]   render the dashboard from the real index, then exit
 //   TaskETA --touchbar-snapshot F.png  render the full Touch Bar with demo tasks, then exit
 //   TaskETA --touchbar-demo         the running app shows the Touch Bar demo for a minute, then exit
 //   TaskETA --phone-script          write the iPhone script to iCloud Drive > Scriptable, then exit
 //   TaskETA --selftest              check the parsers of files written by others, exit 0 if all pass
 //   TaskETA --course-report         where Nick is on Il campo, every trial with its reason, then exit
-//   TASKETA_DEBUG_DIR=DIR TaskETA    the app, also writing its state to DIR 4 times a second (for tests)
+//   TASKETA_DEBUG_DIR=DIR TaskETA    the app, also writing its state to DIR 4 times a second (for tests);
+//                                   with TASKETA_DEBUG_CLICK=1 it clicks the panel's first button, with
+//                                   TASKETA_DEBUG_POPOVER=1 it draws the menu bar list to DIR/popover.png
 //   TASKETA_DEBUG_REGULAR=1 TaskETA  the app with a Dock icon, for screen tools that list only regular apps
 //   TASKETA_DEBUG_TOAST=1 TaskETA    the app, showing one notification of each kind at start (the app's own)
 //   TASKETA_DEBUG_CELEBRATE=1 TaskETA the app, celebrating the first rows (one outcome each) every 5 seconds
-//   TASKETA_DEBUG_GOLF=1 TaskETA     the app with the mini golf unlocked (not saved)
+//   TASKETA_DEBUG_GOLF=1 TaskETA     the app with the mini golf unlocked (not saved), sample games in the dashboard
+//   TASKETA_DEBUG_GEMS=1             a sample day of gems in the dashboard
+//   TASKETA_DEBUG_DASH=edit,all,…    how the dashboard snapshot is drawn (see DashboardGrid.swift)
 //   TaskETA --cheer 0|1|2|3         plays the cheer of a hole off that many cushions, then exits
 //   TaskETA --snapshot F --demo --holeinone N   the panel with the show of a hole off N cushions
 //   TaskETA --snapshot F --demo --dino S        the panel with the dinosaur of the 69th cushion, S seconds in
@@ -307,7 +314,7 @@ enum SelfTest {
         check(golf.streak == 0 && golf.bestStreak == 2 && golf.holes == 2 && golf.bestCushions == 3, "golf streaks")
         check(golf.nearMisses == 3 && golf.totalCushions == 6 && golf.shots == 8, "golf totals")
         check(golf.parCounts.map(\.count) == [1, 1, 0, 0, 0], "golf par counts")
-        let earned = Set(golf.achievements(dotClicks: 70, unlocked: true, unlockedBySlide: false).filter(\.earned).map(\.id))
+        let earned = Set(golf.achievements(dotClicks: 70, unlocked: true, unlockedByKeys: false).filter(\.earned).map(\.id))
         check(earned == ["curious", "nice", "unlocked", "first", "ace", "bank", "billiard"], "achievements: \(earned.sorted())")
         check(GolfChallenge.ace.isMet(by: ace.record, streak: 1) && !GolfChallenge.twoShots.isMet(by: ace.record, streak: 1),
               "challenge of the day")
@@ -562,7 +569,7 @@ if let i = args.firstIndex(of: "--touchbar-snapshot"), i + 1 < args.count {
 if let i = args.firstIndex(of: "--dashboard-snapshot"), i + 1 < args.count {
     _ = NSApplication.shared
     let ok = MainActor.assumeIsolated { () -> Bool in
-        let model = DashboardModel(indexURL: TaskStore.defaultDir.deletingLastPathComponent().appendingPathComponent("index.json"),
+        let model = DashboardModel(indexURL: TaskStore.indexURL,
                                    chatLink: { _ in nil })
         model.historyLimit = 12
         model.loadNow()

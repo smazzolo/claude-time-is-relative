@@ -13,7 +13,7 @@ Chi riprende da qui trova tutto in questo file e nella memoria `task-eta-widget-
 - **Stato:** la v2.7 è committata (tag `yako-v2.7`). L'app installata in `~/Applications` è la build delle 19:15, con gli stessi sorgenti del commit (selftest ok, 155 test ok). Lo script del widget iPhone è in iCloud.
 - **Chi aspetta cosa:**
   - Nick deve ancora provare a mano le cose della colonna "Da provare a mano" e della sezione del gioco: quello che non va si sistema in un commit dopo la v2.7.
-  - La sessione "Pulizia profonda" (`local_825b559f-22a7-4936-8b8c-b325c5739374`) è stata avvisata del commit della v2.7: fa le sezioni A, B, C, E di `docs/pulizia.md` (non la D) in un commit a parte.
+  - Pulizia profonda fatta (sezioni A, B, C, E di `docs/pulizia.md`, non la D) in un commit a parte dopo la v2.7, installata. Cosa è stato tolto e cosa saltato: in cima a `docs/pulizia.md`.
   - Il push su `yako` (branch `starcks`, tag `yako-v2.6` e `yako-v2.7`) aspetta l'ok di Nick.
 - **Decisioni aperte di Nick:**
   1. Live Activity come DAZN (blocco schermo e Dynamic Island mentre un prompt è live): serve un'app iPhone vera, Xcode e l'Apple Developer Program a 99 € l'anno. Proposta: una sessione dedicata. In alternativa, subito e gratis: una notifica a fine prompt (iMessage a se stesso o ntfy).
@@ -73,7 +73,7 @@ Fuori dal repo, da non committare qui: le skill `tasketa-gioco` e `yako-touch` i
     - la mappa misura Claude sulla forchetta scritta da Claude: conviene farle usare lo stesso punteggio dell'hook;
     - «mazza forte dopo 10 di fila» è stata fatta come potere della buca 4: se intendevi 10 buche di fila al minigolf, è una riga.
   - Per dopo: Mulligan, Buca doppia, Eagle, il consiglio del caddie; il campo salvato nelle partite; la riga dell'attesa nel pannello; il punteggio di Claude nell'analisi del lunedì; aggiornare documento, `YAKO.md` e la skill.
-- Pulizia profonda del codice: la sessione "Pulizia profonda del codice di TaskETA" ha fatto l'inventario (`docs/pulizia.md`). Avvisata dopo il commit della v2.7: toglie il codice morto (sezioni A, B, C, E) in un commit a parte.
+- Pulizia profonda del codice: fatta in un commit a parte dopo la v2.7 (sezioni A, B, C, E di `docs/pulizia.md`; la D aspetta Nick). Entra nel push insieme alla v2.7.
 
 ## Prima del push
 

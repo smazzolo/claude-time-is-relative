@@ -142,7 +142,7 @@ Progettata da un revisore esterno (un agente senza il contesto della chat) e poi
   - "Il fine": tenere almeno il 70% di gemme nelle ultime 18 buche, con una barra che mostra dove sei.
 - **Dove si vedono:**
   - nella dashboard, sotto "Il gioco", accanto al minigolf;
-  - sull'iPhone, nel widget.
+  - sull'iPhone, nel widget, fino alla v2.6: dalla v2.7 il widget mostra solo le sessioni, e delle gemme arrivano solo gli stili vinti.
 - **Niente viene salvato:** tutto si ricava dall'indice di task-eta.
 - **Il mood del gioco** (v2.7): le regole sono le stesse, il vestito si sceglie in Impostazioni > Gioco o in fondo alla card (`gameMood`).
   - Minigolf, di partenza: «Lo scorecard» con i segni del golf (hole in one disco pieno nell'anello, birdie cerchio, par punto, bogey quadrato).
@@ -212,6 +212,7 @@ Misure fatte su un Mac con macOS 26.4:
 - I file live e le sessioni dell'app si rileggono solo se sono cambiati. Le icone della barra dei menu si creano una volta sola.
 - Animazioni, fisica del minigolf e motore audio girano solo mentre servono.
 - Nell'hook, `guess_category` cerca le parole chiave in un insieme di prefissi invece di scorrere ogni parola: 4 volte più veloce, con le stesse categorie su tutti i task dell'indice.
+- Pulizia profonda (dopo la v2.7, `docs/pulizia.md`): 130 righe in meno tra codice morto e doppioni, l'app fa le stesse cose (pannello e Touch Bar disegnati identici). Touch Bar e server dell'iPhone ora leggono l'indice una volta sola invece di due, e ogni regola del gioco (livelli, giro da 18, 70%, punteggio sul par, serie, esito) sta in un posto solo.
 
 ## Bug corretti
 

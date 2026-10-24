@@ -86,7 +86,6 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
     private var lastTouch: Double = 0
     /// Finished sessions opened from the Touch Bar: no longer "your move".
     private var seen: Set<String> = []
-    private var gemCache: (stamp: String, day: Date, stats: GemStats)?
     /// The demo, for a minute: the button goes through its states every 3 seconds and the full
     /// bar shows the demo sessions (6, to try the swipe). Then back to the real ones.
     private var demo: (start: Double, store: TaskStore)?
@@ -212,11 +211,8 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
     /// Today's round against par: a hole in one is −2, a birdie −1, a par 0, a bogey +1.
     func roundText() -> NSAttributedString {
         let round = gemStats().round
-        let toPar = round.holes.reduce(0) { sum, hole in
-            sum + [Gem.diamond: -2, .sapphire: -1, .emerald: 0, .pebble: 1][hole.gem, default: 0]
-        }
-        let score = toPar == 0 ? "par" : toPar < 0 ? "−\(-toPar)" : "+\(toPar)"
-        let text = NSMutableAttributedString(string: "Giro \(round.number), buca \(round.holes.count)/18, ", attributes: [
+        let score = CampoData.signed(round.holes.reduce(0) { $0 + CampoHole.toPar($1.gem) }, par: true)
+        let text = NSMutableAttributedString(string: "Giro \(round.number), buca \(round.holes.count)/\(GemStats.roundHoles), ", attributes: [
             .font: NSFont.systemFont(ofSize: 14), .foregroundColor: TB.white(0.6),
         ])
         text.append(NSAttributedString(string: score, attributes: [
@@ -225,16 +221,8 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
         return text
     }
 
-    /// The gems from task-eta's index, read again only when it changes or the day turns.
-    func gemStats() -> GemStats {
-        let url = store.dir.deletingLastPathComponent().appendingPathComponent("index.json")
-        let stamp = fileStamp(url.path)
-        let day = Calendar.current.startOfDay(for: Date())
-        if let cache = gemCache, cache.stamp == stamp, cache.day == day { return cache.stats }
-        let stats = GemStats(PastTask.load(from: url))
-        gemCache = (stamp, day, stats)
-        return stats
-    }
+    /// The gems from task-eta's index (one cache with the iPhone's server).
+    func gemStats() -> GemStats { GemStats.current(store.indexURL) }
 
     // MARK: - the button in the Control Strip
 
@@ -500,7 +488,7 @@ struct StripModel: Equatable {
     /// Nothing runs: today's round, holes played out of 18.
     static func round(_ holes: Int) -> StripModel {
         StripModel(fill: .outline, ink: TB.white(0.85), glyph: "flag.fill", glyphTint: TB.white(0.45), text: "\(holes)",
-                   tail: "/18", label: "Giro di oggi, buca \(holes) su 18")
+                   tail: "/\(GemStats.roundHoles)", label: "Giro di oggi, buca \(holes) su \(GemStats.roundHoles)")
     }
 }
 

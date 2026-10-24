@@ -1,5 +1,21 @@
 # Pulizia profonda di TaskETA: l'inventario
 
+## Com'è andata (fase 2, 24 ottobre sera, dopo il commit della v2.7)
+
+Fatte le sezioni A, B, C ed E; la D aspetta Nick. Nel codice: 241 righe tolte e 108 riscritte, 133 in meno. Controlli: build, `--selftest`, 155 test, sintassi dello script dell'iPhone, e le foto prima e dopo di pannello, Touch Bar e dashboard (anche con tutti i widget e le schede del gioco): identiche, a parte l'ora scritta sotto la mappa.
+
+- **A, tolto tutto:** `PhoneGame`, `GemStats.fresh` e il parametro `today:`, `PhoneInsights`, `isRecent` e `generatedDate`, `WidgetTheme.emoji`, `DashCard`, `doneRecentlyCount` e `doneRecentlyWindow`, `parseDeclaredEstimate`, `menuColor`, `notifyNote`. Nello script dell'iPhone, i rami per l'app v2.6 (`game`, i pezzi della nota).
+- **B, fatto:**
+  - B1: livelli da `CampoCourse.rules`; giro da 18 e 70% da `CampoCourse`, anche nella Touch Bar; punteggio sul par della Touch Bar da `CampoHole.toPar` e `CampoData.signed`; serie con `CampoGame.bestRun`; `ClaudeScore.mark` usa `outcomeOf`; nomi vecchi dei tipi in un solo `legacyKinds`.
+  - B2: `GemStats.current` è l'unica cache delle gemme per Touch Bar e server dell'iPhone, che ora la legge sul thread principale come la Touch Bar. `TaskStore.indexURL` in tutti e quattro i posti.
+  - B3: `store.doneCount` e `store.runningCount` per barra dei menu, pannello corto e iPhone.
+  - B4: `GolfStats.forDashboard()`, letto una volta per widget; `DashDebug.golf` e `DashDebug.gems`.
+  - B5: `TaskStore.golfClicks` (101). Il `grouped` privato resta: è solo una scorciatoia locale.
+- **B6, saltato:** `--phone-script` scrive sempre, mentre il sync dell'app scrive solo se lo script è cambiato. Non è un doppione vero, resta com'è.
+- **C, fatto tutto** (anche `unlockedBySlide` diventato `unlockedByKeys`; l'id del traguardo resta "slide").
+- **E:** `CampoStyle.walk` tolto. I due "voti di Claude" restano: la mappa conta sulla forchetta che scrive Claude, il motore su quella dell'hook, quindi non sono la stessa cosa.
+- **Trovato nella v2.7, non toccato:** `CampoGameCard` (`CampoEngine.swift`), una scheda del campo che nessuno mostra. Può essere un pezzo ancora da collegare: va chiesto a chi l'ha scritta prima di toglierla.
+
 Fase 1, solo lettura (24 ottobre, 18:10). Qui c'è cosa togliere, perché, quanto rischia e in che ordine. Non è stato tolto niente: la pulizia vera si fa in un colpo solo dopo il commit della v2.7, con l'ok di Nick.
 
 **Da sapere prima di leggere**

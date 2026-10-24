@@ -24,7 +24,6 @@ struct CampoStyle {
     var lane: Color { rgb(0x3f8a4f) }
     var laneEdge: Color { pick(0xf1f6e6, 0x2d4a34) }
     var laneOff: Color { pick(0xa8b8a4, 0x3d4b41) }
-    var walk: Color { pick(0xeadfc4, 0x3d3b2f) }
     var ice: [Color] { [rgb(0xeef7fc), rgb(0xc4e1f0)] }
     var felt: Color { rgb(0x1d6a48) }
     var rail: Color { rgb(0x7a5232) }

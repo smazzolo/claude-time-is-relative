@@ -1,7 +1,7 @@
 import SwiftUI
 
 // "Statistiche inutili": true, and good for a laugh. Worked out on this Mac from the index and
-// shown only here: the prompts never leave it (the iPhone gets none of this). Which ones show, the
+// shown only here: the prompts never leave this Mac. Which ones show, the
 // multiplier of the hours without AI and the words to count are Nick's, from edit mode, kept as
 // JSON in UserDefaults under "dashboardFunStats".
 

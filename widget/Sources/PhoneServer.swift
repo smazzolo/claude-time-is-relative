@@ -19,8 +19,6 @@ final class PhoneServer: ObservableObject {
     private let prefs: Prefs
     private var listener: NWListener?
     private var syncTimer: Timer?
-    /// The widget styles won so far, worked out from the index again only when it changes (on `queue`).
-    private var stylesCache: (stamp: String, styles: PhoneStyles)?
     private let queue = DispatchQueue(label: "io.github.matteoikarieth96.TaskETA.phone")
 
     init(store: TaskStore, prefs: Prefs) {
@@ -171,14 +169,14 @@ final class PhoneServer: ObservableObject {
         guard path == "/status" else { return send(connection, 404, ["error": "non trovato"]) }
         let auth = lines.dropFirst().first { $0.lowercased().hasPrefix("authorization:") }
             .map { $0.dropFirst("authorization:".count).trimmingCharacters(in: .whitespaces) } ?? ""
-        // The styles come from the index, read here; the store and the token live on the main thread.
-        let styles = self.styles()
+        // The store, the token and the gems (one cache with the Touch Bar) live on the main thread.
         DispatchQueue.main.async { [weak self] in
             guard let self else { return connection.cancel() }
             guard auth == "Bearer \(self.prefs.phoneToken)" else {
                 return self.queue.async { self.send(connection, 401, ["error": "codice sbagliato"]) }
             }
             var body = self.status()
+            let styles = self.styles()
             body.themes = styles.themes
             body.themeHints = styles.hints.isEmpty ? nil : styles.hints
             body.theme = PhoneTheme.current(won: styles.themes)
@@ -197,17 +195,12 @@ final class PhoneServer: ObservableObject {
     // MARK: - what the widget gets
 
     /// The widget's three styles are won with the estimates (Gems.swift, WidgetTheme): which ones
-    /// are, and how to win the others. The index is read only when it changes, and not kept.
+    /// are, and how to win the others. The index is read again only when it changes.
     private func styles() -> PhoneStyles {
-        let url = store.dir.deletingLastPathComponent().appendingPathComponent("index.json")
-        let stamp = fileStamp(url.path)
-        if let cache = stylesCache, cache.stamp == stamp { return cache.styles }
-        let stats = GemStats(PastTask.load(from: url))
-        let styles = PhoneStyles(themes: WidgetTheme.allCases.filter { $0.isUnlocked(stats) }.map(\.rawValue),
+        let stats = GemStats.current(store.indexURL)
+        return PhoneStyles(themes: WidgetTheme.allCases.filter { $0.isUnlocked(stats) }.map(\.rawValue),
                                  hints: Dictionary(uniqueKeysWithValues: WidgetTheme.allCases.filter { !$0.isUnlocked(stats) }
                                      .map { ($0.rawValue, $0.how()) }))
-        stylesCache = (stamp, styles)
-        return styles
     }
 
     /// The menu bar's numbers (waiting, running, finished in the last hour) and the panel's
@@ -224,8 +217,7 @@ final class PhoneServer: ObservableObject {
                       note: Self.note(item, now: now, hidePrompts: hide))
         }
         return PhoneStatus(mac: SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Mac", now: now,
-                           running: visible.filter { $0.state == .running || $0.state == .background }.count,
-                           waiting: store.waitingCount, done: visible.filter { $0.state == .done }.count,
+                           running: store.runningCount, waiting: store.waitingCount, done: store.doneCount,
                            tasks: visible.prefix(8).map(task))
     }
 

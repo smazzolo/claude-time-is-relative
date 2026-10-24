@@ -143,7 +143,7 @@ final class StatusController: NSObject, NSPopoverDelegate {
         let now = store.now
         let visible = store.visible
         let running = visible.filter { $0.state == .running || $0.state == .background }
-        let done = visible.filter { $0.state == .done }.count
+        let done = store.doneCount
         let waiting = store.waitingCount
         let longest = running.max { $0.elapsed(at: now) < $1.elapsed(at: now) }
 

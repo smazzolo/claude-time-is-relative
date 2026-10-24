@@ -85,8 +85,6 @@ final class Prefs: ObservableObject {
     }
     @Published private(set) var loginOn = false
     @Published private(set) var loginNote: String?
-    /// Set when macOS blocks the notifications.
-    @Published var notifyNote: String?
     var onPanel: ((Bool) -> Void)?
     var onPhone: ((Bool) -> Void)?
     var onTouchBar: ((Bool) -> Void)?

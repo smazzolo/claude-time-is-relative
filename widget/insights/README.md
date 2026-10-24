@@ -10,6 +10,6 @@ Ogni lunedì alle 9 un task programmato di Claude (app Claude, "TaskETA: analisi
  "headline": "Una frase", "items": [{"title": "…", "body": "…", "kind": "trend|record|tip|warning"}]}
 ```
 
-3. TaskETA.app lo mostra nella dashboard ("Analisi della settimana", con «Leggi l'analisi») e lo manda all'iPhone. Nel widget medio e grande compare la frase in fondo, e un tocco sul widget apre l'analisi intera.
+3. TaskETA.app lo mostra nella dashboard ("Analisi della settimana", con «Leggi l'analisi»). Dalla v2.7 il widget dell'iPhone mostra solo le sessioni, quindi l'analisi non ci va più.
 
 Per rifarla a mano: `python3 export.py`, poi "Esegui ora" sul task programmato.

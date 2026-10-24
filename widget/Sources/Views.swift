@@ -32,9 +32,6 @@ extension Pace {
 
     /// The pace as text on the glass: yellow is too light to read there.
     var textColor: Color { self == .yellow ? Color(red: 0.95, green: 0.55, blue: 0.05) : color }
-
-    /// The same for the menu bar.
-    var menuColor: NSColor { self == .yellow ? .systemOrange : nsColor }
 }
 
 extension Font {
@@ -633,7 +630,7 @@ struct CompactPanel: View {
     @ObservedObject var store: TaskStore
 
     var body: some View {
-        let done = store.visible.filter { $0.state == .done }.count
+        let done = store.doneCount
         HStack(spacing: 14) {
             if store.waitingCount > 0 {
                 stat("hand.raised.fill", store.waitingCount, store.waitingCount == 1 ? "ti aspetta" : "ti aspettano", .orange)
@@ -667,7 +664,7 @@ struct MenuView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             TaskList(store: store, scrolls: true, accessory: AnyView(SettingsMenu(store: store, prefs: prefs)))
-            ForEach([prefs.loginNote, prefs.notifyNote].compactMap { $0 }, id: \.self) { note in
+            if let note = prefs.loginNote {
                 Text(note)
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)

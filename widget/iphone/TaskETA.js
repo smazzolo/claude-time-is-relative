@@ -54,12 +54,15 @@ const tint = (hex, alpha = 1) => THEME.mode === "dark" ? new Color(DARK[hex] || 
   : Color.dynamic(new Color(hex, alpha), new Color(DARK[hex] || hex, alpha))
 let PRIMARY, SECONDARY, TERTIARY
 
-// The styles won so far come with the data (an older Mac app sent them inside "game").
+// The styles won so far, and how to win the others: they come with the data.
+const wonOf = (d) => (d && d.themes) || []
+const hintsOf = (d) => (d && d.themeHints) || {}
+
 function applyTheme(param, d) {
   const word = String(param || "").trim() || String((d && d.theme) || "")
   const id = THEME_WORDS[word.toLowerCase()]
-  const won = (d && (d.themes || (d.game && d.game.themes))) || []
-  const hints = (d && (d.themeHints || (d.game && d.game.themeHints))) || {}
+  const won = wonOf(d)
+  const hints = hintsOf(d)
   THEME = id && won.includes(id) ? THEMES[id] : THEMES.auto
   lockedNote = id && !won.includes(id) ? "🔒 " + THEMES[id].name + ": " + (hints[id] || "ancora da vincere") : null
   if (THEME.text) [PRIMARY, SECONDARY, TERTIARY] = THEME.text.map((hex) => new Color(hex))
@@ -173,18 +176,8 @@ function estimateText(t, short) {
   return "stima " + est
 }
 
-// The words under the row: the Mac sends them; an older Mac app sent the pieces.
-function noteOf(t) {
-  if (t.note !== undefined) return t.note
-  switch (t.state) {
-    case "waiting": return t.waiting
-    case "running": return t.overText
-    case "background": return t.overText || "job in background"
-    case "stale": return "fermo"
-    case "done": return [t.over, t.end ? "alle " + hhmm(t.end * 1000) : null].filter(Boolean).join(", ") || null
-  }
-  return null
-}
+// The words under the row, as the Mac writes them (none while a task runs within its estimate).
+const noteOf = (t) => t.note || null
 
 // The most urgent session first: the one that waits for you, then the ones past their estimate
 // (red before yellow), then what runs, what is still, what is done. Same rank, the Mac's order.
@@ -726,8 +719,8 @@ async function main() {
   alert.title = "TaskETA"
   alert.message = online ? "Collegato a " + data.mac + "."
     : problem + "." + "\n\nIndirizzo: " + MAC + (detail ? "\nErrore: " + detail : "")
-  const won = (data && (data.themes || (data.game && data.game.themes))) || []
-  const hints = (data && (data.themeHints || (data.game && data.game.themeHints))) || {}
+  const won = wonOf(data)
+  const hints = hintsOf(data)
   const styles = ["fairway", "notte", "oro"]
   alert.message += "\n\nStili: " + styles.map((id) => THEMES[id].name + (won.includes(id) ? " ✓ (sceglilo sul Mac: Analytics, «Stili iPhone»)"
     : " 🔒 " + (hints[id] || ""))).join("; ") + "."

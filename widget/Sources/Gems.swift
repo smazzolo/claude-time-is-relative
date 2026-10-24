@@ -4,8 +4,8 @@ import SwiftUI
 // The estimates as a round of golf: every finished task with an estimate is a hole and Claude's
 // estimate is its par. A hole in one (estimate hit) wins a diamond, a birdie (faster than the
 // likely range) a sapphire, a par (inside it) an emerald, a bogey (past it) only a pebble. Points,
-// levels, the streak, rounds of 18 holes and a challenge of the day on top, for the dashboard and
-// the iPhone widget. Worked out from task-eta's index, nothing is saved. How the results are named
+// levels, the streak, rounds of 18 holes and a challenge of the day on top, for the dashboard (the
+// iPhone widget gets only the styles they win). Worked out from task-eta's index, nothing is saved. How the results are named
 // and drawn follows the game's mood (GameMood.swift): a golf score card, or the gems.
 
 enum Gem: String, CaseIterable, Codable {
@@ -61,7 +61,7 @@ enum Gem: String, CaseIterable, Codable {
 
     var isGem: Bool { self != .pebble }
 
-    /// Light, mid and deep tone of the cut, the same on the Mac and on the iPhone.
+    /// Light, mid and deep tone of the cut.
     var tones: [Color] {
         switch self {
         case .diamond: return [Color(red: 0.89, green: 0.97, blue: 1.00), Color(red: 0.56, green: 0.85, blue: 0.96), Color(red: 0.31, green: 0.70, blue: 0.88)]
@@ -84,11 +84,8 @@ struct GemHole: Equatable {
 
 /// The levels, by points: a golfer's way up.
 enum GemLevel {
-    static let steps: [(name: String, points: Int)] = [
-        ("Principiante", 0), ("Caddie", 4_000), ("Dilettante", 10_000), ("Handicap 18", 20_000),
-        ("Handicap 9", 40_000), ("Scratch", 75_000), ("Pro", 125_000), ("Campione", 200_000),
-        ("Leggenda del green", 300_000),
-    ]
+    /// The 9 holes of Il campo (Campo.swift): each hole's title from its green on.
+    static let steps: [(name: String, points: Int)] = CampoCourse.rules.map { ($0.title, $0.green) }
 
     /// The level reached, its floor and the next one (nil at the top).
     static func of(_ points: Int) -> (name: String, floor: Int, next: (name: String, points: Int)?) {
@@ -130,10 +127,7 @@ enum GemChallenge: Int, CaseIterable {
     func progress(_ today: [GemHole]) -> Int {
         switch self {
         case .twoDiamonds: return today.filter { $0.gem == .diamond }.count
-        case .threeInARow:
-            var best = 0, run = 0
-            for h in today { run = h.gem.isGem ? run + 1 : 0; best = max(best, run) }
-            return best
+        case .threeInARow: return CampoGame.bestRun(today) { $0.gem.isGem }
         case .birdie: return today.filter { $0.gem == .sapphire }.count
         case .cleanFive: return today.reversed().prefix { $0.gem.isGem }.count
         case .fiveHundred: return today.reduce(0) { $0 + $1.points }
@@ -142,7 +136,7 @@ enum GemChallenge: Int, CaseIterable {
 }
 
 struct GemStats {
-    static let roundHoles = 18
+    static let roundHoles = CampoCourse.round
     static let maxStreakBonus = 10
 
     var holes: [GemHole] = []   // oldest first
@@ -171,16 +165,10 @@ struct GemStats {
     var points: Int { holes.reduce(0) { $0 + $1.points } }
     var todayPoints: Int { today.reduce(0) { $0 + $1.points } }
     var streak: Int { holes.reversed().prefix { $0.gem.isGem }.count }
-    var bestStreak: Int {
-        var best = 0, run = 0
-        for h in holes { run = h.gem.isGem ? run + 1 : 0; best = max(best, run) }
-        return best
-    }
+    var bestStreak: Int { CampoGame.bestRun(holes) { $0.gem.isGem } }
     var level: (name: String, floor: Int, next: (name: String, points: Int)?) { GemLevel.of(points) }
 
-    func count(_ gem: Gem, today onlyToday: Bool = false) -> Int {
-        (onlyToday ? today : holes).filter { $0.gem == gem }.count
-    }
+    func count(_ gem: Gem) -> Int { holes.filter { $0.gem == gem }.count }
 
     /// Today's holes in rounds of 18: the round being played and its holes so far.
     var round: (number: Int, holes: [GemHole]) {
@@ -190,12 +178,6 @@ struct GemStats {
     }
 
     var challenge: GemChallenge { GemChallenge.of(now) }
-
-    /// The last hole when it ended in the last 15 minutes: the widget shows it off.
-    var fresh: GemHole? {
-        guard let last = holes.last, now.timeIntervalSince1970 - last.end < 15 * 60 else { return nil }
-        return last
-    }
 
     struct DayGems: Identifiable {
         let date: Date
@@ -216,6 +198,18 @@ struct GemStats {
     }
 
     /// A day of tasks for the dashboard's preview and the snapshot.
+    private static var cache: (key: String, stats: GemStats)?
+
+    /// The gems of the index on disk, made again only when it changes or the day turns: one copy
+    /// for the Touch Bar and the iPhone's server (main thread).
+    static func current(_ index: URL = TaskStore.indexURL) -> GemStats {
+        let key = "\(index.path)|\(fileStamp(index.path))|\(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970)"
+        if let cache, cache.key == key { return cache.stats }
+        let stats = GemStats(PastTask.load(from: index))
+        cache = (key, stats)
+        return stats
+    }
+
     static func sample(now: Date = Date()) -> GemStats {
         let t = now.timeIntervalSince1970
         let outcomes: [Outcome] = [.onTime, .exact, .onTime, .slower, .faster, .onTime, .exact, .onTime, .onTime, .slower, .exact]
@@ -242,14 +236,6 @@ enum WidgetTheme: String, CaseIterable {
         }
     }
 
-    var emoji: String {
-        switch self {
-        case .fairway: return "⛳"
-        case .notte: return "🌙"
-        case .oro: return "🏆"
-        }
-    }
-
     func how(_ mood: GameMood = .current) -> String {
         switch self {
         case .fairway: return "arriva a Dilettante (10.000 punti)"
@@ -267,49 +253,6 @@ enum WidgetTheme: String, CaseIterable {
     }
 }
 
-/// The gems for the iPhone widget, in /status.
-struct PhoneGame: Encodable {
-    var level: String
-    var nextLevel: String?
-    var points: Int
-    var floor: Int
-    var next: Int?
-    var todayPoints: Int
-    var streak: Int
-    var bestStreak: Int
-    var round: Int
-    var holes: [String]        // the round's gems, oldest first
-    var todayGems: [String: Int]
-    var challenge: String
-    var challengeProgress: Int
-    var challengeGoal: Int
-    var fresh: String?         // the gem of a hole that ended in the last 15 minutes
-    var freshPoints: Int?
-    var themes: [String]       // the widget styles won so far
-    var themeHints: [String: String]  // how to win the others
-
-    init(_ s: GemStats) {
-        let level = s.level
-        self.level = level.name
-        nextLevel = level.next?.name
-        points = s.points
-        floor = level.floor
-        next = level.next?.points
-        todayPoints = s.todayPoints
-        streak = s.streak
-        bestStreak = s.bestStreak
-        round = s.round.number
-        holes = s.round.holes.map(\.gem.rawValue)
-        todayGems = Dictionary(uniqueKeysWithValues: Gem.allCases.map { ($0.rawValue, s.count($0, today: true)) })
-        challenge = s.challenge.text
-        challengeProgress = s.challenge.progress(s.today)
-        challengeGoal = s.challenge.goal
-        fresh = s.fresh?.gem.rawValue
-        freshPoints = s.fresh?.points
-        themes = WidgetTheme.allCases.filter { $0.isUnlocked(s) }.map(\.rawValue)
-        themeHints = Dictionary(uniqueKeysWithValues: WidgetTheme.allCases.filter { !$0.isUnlocked(s) }.map { ($0.rawValue, $0.how()) })
-    }
-}
 
 // MARK: - drawing
 
@@ -839,7 +782,7 @@ struct GemsWidget: View {
 struct GemsGuide: View {
     let stats: GemStats
     /// Results at par or better in the last 18 holes: from here on the estimates are good enough to plan with.
-    static let goal = 0.7
+    static let goal = CampoCourse.goal
     @Environment(\.colorScheme) private var scheme
     @AppStorage(GameMood.key) private var moodRaw = GameMood.fallback.rawValue
     private var mood: GameMood { GameMood(rawValue: moodRaw) ?? .fallback }

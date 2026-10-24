@@ -107,8 +107,6 @@ let backgroundStaleAfter: Double = 3 * 3600
 /// Finished and stopped tasks disappear after this; a task waiting for you stays longer.
 let hideAfter: Double = 60 * 60
 let waitingHideAfter: Double = 3 * 3600
-/// The menu bar counts the tasks finished within this window.
-let doneRecentlyWindow: Double = 30 * 60
 
 struct TaskItem: Identifiable {
     let id: String
@@ -317,6 +315,12 @@ final class TaskStore: ObservableObject {
         return claude.appendingPathComponent("task-eta/live", isDirectory: true)
     }()
 
+    /// task-eta's index, next to the live folder: what the dashboard, the game and the gems read.
+    static var indexURL: URL { defaultDir.deletingLastPathComponent().appendingPathComponent("index.json") }
+    var indexURL: URL { dir.deletingLastPathComponent().appendingPathComponent("index.json") }
+    /// The clicks on the "in corso" dot that open the mini golf.
+    static let golfClicks = 101
+
     init(dir: URL = TaskStore.defaultDir) {
         self.dir = dir
         self.demo = false
@@ -325,7 +329,7 @@ final class TaskStore: ObservableObject {
         self.compact = UserDefaults.standard.bool(forKey: "panelCompact")
         self.dotClicks = UserDefaults.standard.integer(forKey: "dotClicks")
         self.golfUnlocked = UserDefaults.standard.bool(forKey: "golfUnlocked")
-            || ProcessInfo.processInfo.environment["TASKETA_DEBUG_GOLF"] != nil
+            || DashDebug.golf
         let cutoff = Date().timeIntervalSince1970 - 24 * 3600
         self.dismissed = Set((UserDefaults.standard.stringArray(forKey: "dismissed") ?? []).filter {
             (Double($0.split(separator: "|").last ?? "") ?? 0) > cutoff
@@ -566,7 +570,7 @@ final class TaskStore: ObservableObject {
         var count: Int?
         if dotClicks == 8 { count = 1 }
         if dotClicks == 69 { count = 69 }
-        if dotClicks >= 101 && !golfUnlocked {
+        if dotClicks >= TaskStore.golfClicks && !golfUnlocked {
             unlockGolf(by: "clic")
             return
         } else if count != nil {
@@ -658,13 +662,8 @@ final class TaskStore: ObservableObject {
 
     var runningCount: Int { visible.filter { $0.state == .running || $0.state == .background }.count }
     var waitingCount: Int { visible.filter { $0.state == .waiting }.count }
-    /// For the menu bar: tasks finished in the last 30 minutes (Claude's turn over, no jobs left
-    /// in the background), including those that end by asking you something. Automated runs
-    /// count only when they are shown.
-    var doneRecentlyCount: Int {
-        items.filter { $0.data.status == "done" && now - ($0.data.endTs ?? 0) < doneRecentlyWindow
-            && (showAutomated || !$0.automated) }.count
-    }
+    /// Finished in the last hour and still in the list: the menu bar's, the panel's and the iPhone's count.
+    var doneCount: Int { visible.filter { $0.state == .done }.count }
 }
 
 /// A session of the Claude app: its sidebar title and its id for the chat link.
@@ -684,6 +683,9 @@ private let estimateRe = try? NSRegularExpression(
     pattern: #":[ \t]*(?:\*\*[ \t]*)?(?:~[ \t]*)?(\d{1,9}(?:[.,]\d{1,3})?)[ \t]*(hours?|h|ore|ora|minutes?|min|m|seconds?|sec|s)\b"#)
 private let rangeRe = try? NSRegularExpression(
     pattern: #"(?:\blikely|\btra)[ \t]+~?(\d{1,9}(?:[.,]\d{1,3})?)[ \t]*(s|min|h|ore)?[ \t]+(?:to|e)[ \t]+~?(\d{1,9}(?:[.,]\d{1,3})?)[ \t]*(s|min|h|ore)\b"#)
+/// The kinds' Italian names in older ⏱ lines and index entries (LEGACY_KINDS in task_eta.py).
+let legacyKinds = ["veloce": "quick", "medio": "medium", "lungo": "long", "agenti": "agents"]
+
 private let kindRe = try? NSRegularExpression(
     pattern: #"\b(quick|medium|long|veloce|medio|lungo|sub ?agents?)\b"#, options: [.caseInsensitive])
 
@@ -725,16 +727,12 @@ func parseDeclaredLine(_ text: String) -> DeclaredLine? {
         }
         if let k = kindRe.firstMatch(in: s, range: rest), let kr = Range(k.range(at: 1), in: s) {
             let word = s[kr].lowercased()
-            let legacy = ["veloce": "quick", "medio": "medium", "lungo": "long"]
-            out.kind = word.hasPrefix("sub") ? "agents" : (legacy[word] ?? word)
+            out.kind = word.hasPrefix("sub") ? "agents" : (legacyKinds[word] ?? word)
         }
         return out
     }
     return nil
 }
-
-/// Seconds of Claude's ⏱ estimate, if its line is there.
-func parseDeclaredEstimate(_ text: String) -> Double? { parseDeclaredLine(text)?.seconds }
 
 // MARK: - formatting
 

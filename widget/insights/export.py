@@ -8,7 +8,7 @@ on what each figure means. Never prompts, file paths or session ids: only figure
 
 A weekly scheduled Claude task (see README.md next to this file) runs this, reads that file and
 nothing else, and writes ~/.claude/task-eta/insights.json, which the TaskETA app shows in the
-dashboard and on the iPhone.
+dashboard.
 
     python3 export.py            write insights-input.json, print where
     python3 export.py --stdout   print it instead

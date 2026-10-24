@@ -3,7 +3,7 @@ import SwiftUI
 
 // The analysis of the week: written every Monday by an analyst outside the project (a scheduled
 // Claude task that reads only the figures in insights-input.json, made by widget/insights/export.py),
-// shown in the dashboard and, a tap away, on the iPhone. See widget/insights/README.md.
+// shown in the dashboard. See widget/insights/README.md.
 
 struct WeeklyInsights: Codable, Equatable {
     struct Item: Codable, Equatable, Identifiable {
@@ -37,11 +37,6 @@ struct WeeklyInsights: Codable, Equatable {
         cache = (stamp, value)
         return value
     }
-
-    var generatedDate: Date? { generated.flatMap { ISO8601DateFormatter().date(from: $0) } }
-
-    /// For the iPhone: older than 9 days is no news.
-    var isRecent: Bool { generatedDate.map { Date().timeIntervalSince($0) < 9 * 86400 } ?? true }
 }
 
 extension WeeklyInsights.Item {
@@ -142,20 +137,5 @@ struct InsightsDetail: View {
             .padding(16)
         }
         .frame(width: 440, height: 420)
-    }
-}
-
-/// The analysis for the iPhone, in /status.
-struct PhoneInsights: Encodable {
-    struct Item: Encodable { var title: String; var body: String }
-    var headline: String
-    var period: String?
-    var items: [Item]
-
-    init?(_ ins: WeeklyInsights?) {
-        guard let ins, ins.isRecent else { return nil }
-        headline = ins.headline
-        period = ins.period
-        items = ins.items.prefix(6).map { Item(title: "\($0.emoji) \($0.title)", body: $0.body) }
     }
 }
