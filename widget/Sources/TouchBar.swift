@@ -74,6 +74,9 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
     static let trayID = NSTouchBarItem.Identifier("io.github.matteoikarieth96.TaskETA.tray")
     static let panelID = NSTouchBarItem.Identifier("io.github.matteoikarieth96.TaskETA.panel")
 
+    /// `TaskETA --touchbar-demo` posts it: the running app shows the demo on the real Touch Bar.
+    nonisolated static let demoNotice = Notification.Name("io.github.matteoikarieth96.TaskETA.touchbarDemo")
+
     let store: TaskStore
     private var tray: NSCustomTouchBarItem?
     private var button: StripButton?
@@ -84,15 +87,27 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
     /// Finished sessions opened from the Touch Bar: no longer "your move".
     private var seen: Set<String> = []
     private var gemCache: (stamp: String, day: Date, stats: GemStats)?
+    /// The demo, for a minute: the button goes through its states every 3 seconds and the full
+    /// bar shows the demo sessions (6, to try the swipe). Then back to the real ones.
+    private var demo: (start: Double, store: TaskStore)?
 
     init(store: TaskStore) {
         self.store = store
     }
 
+    /// The sessions shown: the demo ones while the demo lasts.
+    private var source: TaskStore { demo?.store ?? store }
+
     func apply(_ on: Bool) { on ? start() : stop() }
+
+    @objc private func startDemo(_ note: Notification) {
+        demo = (store.now, TaskStore.demo())
+        update()
+    }
 
     private func start() {
         guard tray == nil else { return }
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(startDemo), name: Self.demoNotice, object: nil)
         let button = StripButton(model: stripModel(now: store.now), target: self, action: #selector(togglePanel))
         button.widthAnchor.constraint(equalToConstant: 100).isActive = true
         button.heightAnchor.constraint(equalToConstant: 30).isActive = true
@@ -109,6 +124,8 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
     }
 
     private func stop() {
+        DistributedNotificationCenter.default().removeObserver(self, name: Self.demoNotice, object: nil)
+        demo = nil
         timer?.invalidate()
         timer = nil
         closePanel()
@@ -133,7 +150,7 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
     /// The sessions in the order that matters: waiting for you (longest wait first), running from
     /// the most at risk, in the background, finished in the last 10 minutes (newest first), stalled.
     func sessions(now: Double) -> [TaskItem] {
-        let visible = store.visible
+        let visible = source.visible
         let waiting = visible.filter { $0.state == .waiting }.sorted { ($0.input?.ts ?? now) < ($1.input?.ts ?? now) }
         let running = visible.filter { $0.state == .running }.sorted {
             (Self.rank($0.pace(at: now)), $0.elapsed(at: now)) > (Self.rank($1.pace(at: now)), $1.elapsed(at: now))
@@ -183,7 +200,7 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
                              style: .normal, progress: item.estimate.map { elapsed / max($0, 1) })
         case .done:
             var detail = "fatto"
-            if wide, let outcome = item.outcome(at: now)?.outcome { detail = "fatto, \(Gem(outcome).hole)" }
+            if wide, let outcome = item.outcome(at: now)?.outcome { detail = "fatto, \(GameMood.current.name(Gem(outcome)))" }
             return ChipModel(key: item.key, glyph: "checkmark", glyphSize: 12, tint: TB.white(0.6), name: name,
                              detail: detail, style: .done, progress: nil)
         case .stale:
@@ -227,23 +244,45 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
             panelView.refresh(now: now)
             if now - lastTouch > 20 { closePanel() }
         }
-        button?.model = stripModel(now: now)
+        if let demo, now - demo.start < 60 {
+            let states = demoStates()
+            button?.model = states[safeInt((now - demo.start) / 3) % states.count].model
+        } else {
+            demo = nil
+            button?.model = stripModel(now: now)
+        }
+    }
+
+    /// The button in each of its states, for the demo and --touchbar-snapshot: the first from the
+    /// sessions shown, the others made up, the worst cases included (3 waiting, 102 minutes).
+    func demoStates() -> [(caption: String, model: StripModel)] {
+        [
+            ("demo: ti aspetta", stripModel(now: store.now)),
+            ("3 ti aspettano", .waiting("ti aspetta", count: 3)),
+            ("1 in corso", .running(75, pace: .green, estimate: 120, high: 150, behind: [])),
+            ("2 in corso", .running(724, pace: .red, estimate: 300, high: 600, behind: [.green])),
+            ("4 in corso", .running(6125, pace: .yellow, estimate: 5000, high: 9000, behind: [.green, .green, .neutral])),
+            ("buca chiusa", .hole(.sapphire)),
+            ("2 in background", .background(1300, count: 2)),
+            ("2 finite", .finished(count: 2)),
+            ("niente in corso", .round(11)),
+        ]
     }
 
     func stripModel(now: Double) -> StripModel {
-        let visible = store.visible
+        let visible = source.visible
         let waiting = visible.filter { $0.state == .waiting }.sorted { ($0.input?.ts ?? now) < ($1.input?.ts ?? now) }
         let running = visible.filter { $0.state == .running }.sorted {
             (Self.rank($0.pace(at: now)), $0.elapsed(at: now)) > (Self.rank($1.pace(at: now)), $1.elapsed(at: now))
         }
         let background = visible.filter { $0.state == .background }.sorted { $0.elapsed(at: now) > $1.elapsed(at: now) }
         let yourMove = visible.filter { $0.state == .done && now - ($0.data.endTs ?? 0) < 600 && !seen.contains($0.key) }.count
-        let fresh = store.celebrations.values.filter { now - $0.start < 6 }.max { $0.start < $1.start }
+        let fresh = source.celebrations.values.filter { now - $0.start < 6 }.max { $0.start < $1.start }
         if let first = waiting.first { return .waiting(Self.waitWord(first.input?.kind), count: waiting.count) }
         if let fresh { return .hole(Gem(fresh.outcome)) }
         if let worst = running.first {
-            return .running(worst.elapsed(at: now), pace: worst.pace(at: now),
-                            behind: running.dropFirst().map { $0.pace(at: now) })
+            return .running(worst.elapsed(at: now), pace: worst.pace(at: now), estimate: worst.estimate,
+                            high: worst.range?.high, behind: running.dropFirst().map { $0.pace(at: now) })
         }
         if let job = background.first { return .background(job.elapsed(at: now), count: background.count) }
         if yourMove > 0 { return .finished(count: yourMove) }
@@ -288,7 +327,7 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
 
     /// A chip: the session's chat (or the Claude app); a finished one counts as seen.
     func openTask(_ key: String) {
-        let item = store.visible.first { $0.key == key }
+        let item = source.visible.first { $0.key == key }
         if let item, item.state == .done { seen.insert(key) }
         openChat(item?.chatURL)
         closePanel()
@@ -405,14 +444,24 @@ struct StripModel: Equatable {
     var tail = ""                // after the text, dimmer: the "/18" of the round
     var behind: [NSColor] = []   // the other sessions in the same state, as cards stacked behind
     var label: String            // for VoiceOver
+    var filled: Double?          // the gradient fills this share of the capsule, on a dim track (nil: all)
+    var tick: Double?            // where the estimate falls, as a share of the capsule
 
     /// The clock of the running task most at risk, on its pace; the other running sessions behind it.
-    static func running(_ elapsed: Double, pace: Pace, behind: [Pace]) -> StripModel {
+    /// With an estimate the capsule is the app's bar: filled as far as the time gone, on the same scale.
+    static func running(_ elapsed: Double, pace: Pace, estimate: Double? = nil, high: Double? = nil,
+                        behind: [Pace]) -> StripModel {
         let (light, deep) = pace.touchBarGradient
         let n = behind.count + 1
-        return StripModel(fill: .gradient(light, deep), ink: pace == .yellow ? TB.ink : .white, text: clock(elapsed),
-                          behind: behind.map(\.touchBarFill),
-                          label: n == 1 ? "In corso, \(clock(elapsed))" : "\(n) sessioni in corso, la più a rischio a \(clock(elapsed))")
+        var model = StripModel(fill: .gradient(light, deep), ink: pace == .yellow ? TB.ink : .white, text: clock(elapsed),
+                               behind: behind.map(\.touchBarFill),
+                               label: n == 1 ? "In corso, \(clock(elapsed))" : "\(n) sessioni in corso, la più a rischio a \(clock(elapsed))")
+        if let estimate, estimate > 0 {
+            let scale = barScale(elapsed: elapsed, estimate: estimate, high: high)
+            model.filled = min(1, max(0, elapsed / scale))
+            model.tick = min(1, estimate / scale)
+        }
+        return model
     }
 
     /// What the session waiting longest wants, in orange.
@@ -422,7 +471,7 @@ struct StripModel: Equatable {
                    label: count == 1 ? "Una sessione ti aspetta: \(word)" : "\(count) sessioni ti aspettano")
     }
 
-    /// For 6 seconds, the golf name of a hole just finished, on the colours of its celebration.
+    /// For 6 seconds, the name of a hole just finished (in the game's mood), on the colours of its celebration.
     static func hole(_ gem: Gem) -> StripModel {
         let pair: (NSColor, NSColor)
         switch gem {
@@ -431,7 +480,7 @@ struct StripModel: Equatable {
         case .emerald: pair = Pace.green.touchBarGradient
         case .pebble: pair = Pace.red.touchBarGradient
         }
-        return StripModel(fill: .gradient(pair.0, pair.1), ink: .white, glyph: "flag.fill", text: gem.hole, label: gem.hole)
+        return StripModel(fill: .gradient(pair.0, pair.1), ink: .white, glyph: "flag.fill", text: GameMood.current.name(gem), label: GameMood.current.name(gem))
     }
 
     /// The job longest in the background, on grey.
@@ -500,8 +549,22 @@ final class StripButton: NSButton {
             Self.capsule(next.insetBy(dx: -2, dy: -2)).fill()
         }
         let shape = Self.capsule(front)
+        // Where the fill ends: all of the capsule, or as far as the time gone (at least a round end, as in the app).
+        var split = front.maxX
         switch model.fill {
-        case let .gradient(light, deep): NSGradient(starting: light, ending: deep)?.draw(in: shape, angle: 0)
+        case let .gradient(light, deep):
+            guard let filled = model.filled else {
+                NSGradient(starting: light, ending: deep)?.draw(in: shape, angle: 0)
+                break
+            }
+            TB.button.setFill()
+            shape.fill()
+            split = front.minX + max(front.height, front.width * filled)
+            NSGraphicsContext.saveGraphicsState()
+            shape.addClip()
+            NSGradient(starting: light, ending: deep)?
+                .draw(in: NSRect(x: front.minX, y: front.minY, width: split - front.minX, height: front.height), angle: 0)
+            NSGraphicsContext.restoreGraphicsState()
         case let .solid(color):
             color.setFill()
             shape.fill()
@@ -511,6 +574,16 @@ final class StripButton: NSButton {
             ring.lineWidth = 1
             ring.stroke()
         }
+        if let tick = model.tick {
+            // The estimate: a notch at the top and one at the bottom, never across the clock.
+            let x = front.minX + front.width * tick - 0.75
+            (x < split ? model.ink.withAlphaComponent(0.5) : TB.white(0.6)).setFill()
+            NSGraphicsContext.saveGraphicsState()
+            shape.addClip()
+            NSRect(x: x, y: front.minY, width: 1.5, height: 5).fill()
+            NSRect(x: x, y: front.maxY - 5, width: 1.5, height: 5).fill()
+            NSGraphicsContext.restoreGraphicsState()
+        }
         if isHighlighted {
             NSColor.black.withAlphaComponent(0.25).setFill()
             shape.fill()
@@ -518,35 +591,44 @@ final class StripButton: NSButton {
         var glyph = model.glyph.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }?
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
                 .applying(NSImage.SymbolConfiguration(paletteColors: [model.glyphTint ?? model.ink])))
-        func text(_ size: CGFloat) -> NSAttributedString {
+        func text(_ size: CGFloat, _ ink: NSColor) -> NSAttributedString {
             let font = NSFont.touchBarTime(size)
-            let text = NSMutableAttributedString(string: model.text, attributes: [.font: font, .foregroundColor: model.ink])
+            let text = NSMutableAttributedString(string: model.text, attributes: [.font: font, .foregroundColor: ink])
             text.append(NSAttributedString(string: model.tail, attributes: [
-                .font: font, .foregroundColor: model.ink.withAlphaComponent(0.45),
+                .font: font, .foregroundColor: ink.withAlphaComponent(0.45),
             ]))
             return text
         }
         // 15 points, smaller if it does not fit, and at last without the glyph: the word stays whole.
         var gap: CGFloat = glyph == nil ? 0 : 5
         var room = front.width - 14 - (glyph?.size.width ?? 0) - gap
-        var label = text(15)
-        for size in [14, 13, 12] as [CGFloat] where label.size().width > room { label = text(size) }
-        if label.size().width > room, let shown = glyph {
+        var fontSize: CGFloat = 15
+        func fits() -> Bool { text(fontSize, model.ink).size().width <= room }
+        while !fits(), fontSize > 12 { fontSize -= 1 }
+        if !fits(), let shown = glyph {
             room += shown.size.width + gap
             glyph = nil
             gap = 0
-            label = text(13)
-            if label.size().width > room { label = text(12) }
+            fontSize = 13
+            if !fits() { fontSize = 12 }
         }
-        let size = label.size()
+        let size = text(fontSize, model.ink).size()
         var x = front.midX - ((glyph?.size.width ?? 0) + gap + min(size.width, room)) / 2
         if let glyph {
             glyph.draw(in: NSRect(x: x, y: (bounds.height - glyph.size.height) / 2, width: glyph.size.width, height: glyph.size.height),
                        from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
             x += glyph.size.width + gap
         }
-        label.draw(with: NSRect(x: x, y: (bounds.height - size.height) / 2, width: room, height: size.height),
-                   options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        let rect = NSRect(x: x, y: (bounds.height - size.height) / 2, width: room, height: size.height)
+        // The text in the ink over the fill, light over the track (dark on yellow, white past it).
+        for (part, ink) in [(NSRect(x: bounds.minX, y: bounds.minY, width: split - bounds.minX, height: bounds.height), model.ink),
+                            (NSRect(x: split, y: bounds.minY, width: bounds.maxX - split, height: bounds.height), TB.white(0.95))]
+            where part.width > 0 {
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath.clip(part)
+            text(fontSize, ink).draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+            NSGraphicsContext.restoreGraphicsState()
+        }
     }
 }
 
@@ -561,6 +643,8 @@ final class TouchBarPanelView: NSView {
     private var shown: [String] = []
     private var shownWidth: CGFloat = 0
     private var count = 0
+    /// The width of the chips in view, fixed: known before the first layout.
+    private static let chipsWidth: CGFloat = 738
     /// Rebuilding the chips can move the scroll: that is not a touch.
     private var rebuilding = false
 
@@ -594,7 +678,7 @@ final class TouchBarPanelView: NSView {
         row.alignment = .centerY
         row.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
-        for (view, width) in [(close, 52.0), (scroll, 738), (pager, 56), (round, 215)] as [(NSView, CGFloat)] {
+        for (view, width) in [(close, 52.0), (scroll, Self.chipsWidth), (pager, 56), (round, 215)] as [(NSView, CGFloat)] {
             view.widthAnchor.constraint(equalToConstant: width).isActive = true
         }
         NSLayoutConstraint.activate([
@@ -620,13 +704,13 @@ final class TouchBarPanelView: NSView {
 
     /// The chips not yet wholly in view on the right.
     private func hiddenOnRight() -> [NSView] {
-        let edge = scroll.contentView.bounds.maxX + 1
+        let edge = scroll.contentView.bounds.minX + Self.chipsWidth + 1
         return chips.arrangedSubviews.filter { $0 is TaskChip && $0.frame.maxX > edge }
     }
 
     /// The pager: on to the first chip not wholly in view, or back to the start from the end.
     func showNext(animated: Bool) {
-        let room = max(0, chips.frame.width - scroll.contentView.bounds.width)
+        let room = max(0, chips.frame.width - Self.chipsWidth)
         let origin = NSPoint(x: hiddenOnRight().first.map { min($0.frame.minX, room) } ?? 0, y: 0)
         if animated {
             NSAnimationContext.runAnimationGroup { context in
@@ -677,7 +761,7 @@ final class TouchBarPanelView: NSView {
                 chips.addView(chip, in: .leading)
             }
             let content = CGFloat(count) * width + CGFloat(max(0, count - 1)) * chips.spacing
-            chips.frame = NSRect(x: 0, y: 0, width: max(738, content), height: 30)
+            chips.frame = NSRect(x: 0, y: 0, width: max(Self.chipsWidth, content), height: 30)
             chips.layoutSubtreeIfNeeded()
             shown = keys
             shownWidth = width

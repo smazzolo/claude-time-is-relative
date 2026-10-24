@@ -5,7 +5,8 @@ import SwiftUI
 // estimate is its par. A hole in one (estimate hit) wins a diamond, a birdie (faster than the
 // likely range) a sapphire, a par (inside it) an emerald, a bogey (past it) only a pebble. Points,
 // levels, the streak, rounds of 18 holes and a challenge of the day on top, for the dashboard and
-// the iPhone widget. Worked out from task-eta's index, nothing is saved.
+// the iPhone widget. Worked out from task-eta's index, nothing is saved. How the results are named
+// and drawn follows the game's mood (GameMood.swift): a golf score card, or the gems.
 
 enum Gem: String, CaseIterable, Codable {
     case diamond, sapphire, emerald, pebble
@@ -249,10 +250,10 @@ enum WidgetTheme: String, CaseIterable {
         }
     }
 
-    var how: String {
+    func how(_ mood: GameMood = .current) -> String {
         switch self {
         case .fairway: return "arriva a Dilettante (10.000 punti)"
-        case .notte: return "fai 10 gemme di fila"
+        case .notte: return "fai 10 \(mood.goods) di fila"
         case .oro: return "arriva a Handicap 9 (40.000 punti)"
         }
     }
@@ -306,7 +307,7 @@ struct PhoneGame: Encodable {
         fresh = s.fresh?.gem.rawValue
         freshPoints = s.fresh?.points
         themes = WidgetTheme.allCases.filter { $0.isUnlocked(s) }.map(\.rawValue)
-        themeHints = Dictionary(uniqueKeysWithValues: WidgetTheme.allCases.filter { !$0.isUnlocked(s) }.map { ($0.rawValue, $0.how) })
+        themeHints = Dictionary(uniqueKeysWithValues: WidgetTheme.allCases.filter { !$0.isUnlocked(s) }.map { ($0.rawValue, $0.how()) })
     }
 }
 
@@ -358,154 +359,515 @@ struct GemView: View {
 
 // MARK: - dashboard
 
-/// The gems in the dashboard: level and points, today's round, the collection, the streak, the
-/// challenge of the day and the gems of the last two weeks.
+/// The results in the dashboard, in the map's style, short at rest: where you are (the hole and the
+/// way to its green), today's round as a golf score card with its score on par, and the next power.
+/// The rest waits behind its chip: it opens as soon as the pointer is on the chip, stays while the
+/// pointer is on the chips or on it, and goes when the pointer leaves; a click keeps it open. Names
+/// and marks follow the mood. Every number says what it counts.
 struct GemsCard: View {
     let stats: GemStats
+    @Environment(\.colorScheme) private var scheme
+    @AppStorage(GameMood.key) private var moodRaw = GameMood.fallback.rawValue
+    /// The detail of the chip under the pointer, and the one a click keeps open.
+    @State private var hovered: GemsDetail?
+    @State private var pinned: GemsDetail? = GemsDetail.debugOpen
+    private var mood: GameMood { GameMood(rawValue: moodRaw) ?? .fallback }
 
     var body: some View {
-        let level = stats.level
-        DashCard(title: "Gemme delle stime") {
-            HStack(spacing: 10) {
-                tile("Livello", level.name, level.next.map {
-                    "\(grouped(stats.points)) punti, \(grouped($0.points - stats.points)) a \($0.name)"
-                } ?? "\(grouped(stats.points)) punti, in cima")
-                tile("Oggi", "+\(grouped(stats.todayPoints))",
-                     "\(stats.today.filter(\.gem.isGem).count) gemme su \(stats.today.count) buche")
-                tile("Serie", "\(stats.streak) di fila", "migliore \(stats.bestStreak)")
-                let c = stats.challenge
-                let done = c.progress(stats.today) >= c.goal
-                tile("Sfida di oggi", done ? "✅ vinta" : "\(min(c.progress(stats.today), c.goal)) di \(c.goal)", c.text)
-            }
-            if let next = level.next {
-                // The way to the next level, as a bar of the app.
-                let share = min(1, max(0, Double(stats.points - level.floor) / Double(max(1, next.points - level.floor))))
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.primary.opacity(0.07))
-                        Capsule().fill(Pace.green.gradient).frame(width: max(8, geo.size.width * share))
-                    }
+        let s = CampoStyle(scheme)
+        let e = CampoNow.shared.engine()
+        VStack(alignment: .leading, spacing: 14) {
+            whereYouAre(e, s)
+            roundCard(s)
+            nextPower(e, s)
+            details(e, s)
+        }
+    }
+
+    /// The hole being played and the fairway to its green, from the last green closed.
+    @ViewBuilder
+    private func whereYouAre(_ e: CampoEngine, _ s: CampoStyle) -> some View {
+        if let i = e.currentIndex {
+            let hole = e.course[i]
+            let prev = i > 0 ? e.course[i - 1].rule.green : 0
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("Buca \(hole.rule.number) · \(hole.rule.title)").font(CampoFont.display(20)).foregroundStyle(s.ink)
+                    Text(hole.rule.zone).font(CampoFont.text(12)).foregroundStyle(s.muted)
+                    Spacer(minLength: 8)
+                    Text(e.points >= hole.rule.green ? "green raggiunto: ora contano le prove"
+                         : "ne mancano \(grouped(hole.rule.green - e.points)) punti al green")
+                        .font(CampoFont.text(11.5, .semibold)).foregroundStyle(s.ink)
                 }
-                .frame(height: 8)
+                CampoFairway(share: Double(e.points - prev) / Double(max(1, hole.rule.green - prev)))
+                HStack {
+                    Text("\(e.title.map { "Titolo \($0)" } ?? "Nessun titolo ancora") · \(grouped(e.points)) punti")
+                    Spacer()
+                    Text("green a \(grouped(hole.rule.green))")
+                }
+                .font(CampoFont.text(11)).foregroundStyle(s.muted)
             }
+        } else {
+            Text("Campo finito: sei Leggenda del green.").font(CampoFont.display(20)).foregroundStyle(s.ink)
+        }
+    }
+
+    @ViewBuilder
+    private func nextPower(_ e: CampoEngine, _ s: CampoStyle) -> some View {
+        if let hole = e.current, let next = CampoPower(rawValue: hole.rule.number) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("PROSSIMO POTERE").campoEyebrow(s)
+                Text(next.name).font(CampoFont.display(15)).foregroundStyle(s.ink)
+                Text(next.rule.powerText).font(CampoFont.text(11.5)).foregroundStyle(s.muted).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    /// The chips and, under them, the detail open: instant, no animation.
+    private func details(_ e: CampoEngine, _ s: CampoStyle) -> some View {
+        let open = hovered ?? pinned
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                ForEach(GemsDetail.allCases) { d in chip(d, label: label(d, e), open: open == d, s) }
+                Spacer(minLength: 0)
+            }
+            if let d = open {
+                panel(d, e, s)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .campoPaper(s)
+            }
+        }
+        .contentShape(Rectangle())
+        .onHover { inside in if !inside { hovered = nil } }
+        .transaction { $0.animation = nil }
+    }
+
+    private func chip(_ d: GemsDetail, label: String, open: Bool, _ s: CampoStyle) -> some View {
+        Button { pinned = pinned == d ? nil : d } label: {
+            Text(label).font(CampoFont.text(12, .semibold)).lineLimit(1)
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .foregroundStyle(open ? s.onLane : s.ink)
+                .background(Capsule().fill(open ? s.lane : s.plate))
+                .overlay(Capsule().strokeBorder(pinned == d ? s.flag : s.line, lineWidth: pinned == d ? 1.5 : 1))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in if inside { hovered = d } }
+        .help(pinned == d ? "Clic: chiudi" : "Clic: tienilo aperto")
+        .accessibilityLabel(label)
+        .accessibilityHint("Si apre passandoci sopra; un clic lo tiene aperto")
+    }
+
+    private func label(_ d: GemsDetail, _ e: CampoEngine) -> String {
+        switch d {
+        case .trials:
+            guard let hole = e.current else { return "Prove" }
+            return "Prove \(hole.trials.filter(\.done).count) di \(hole.trials.count)"
+        case .today: return "Oggi +\(grouped(stats.todayPoints))"
+        case .collection: return "Collezione"
+        case .minigolf: return "Minigolf"
+        case .claude: return e.claude.marks.isEmpty ? "Claude" : "Claude \(e.claude.inside) su \(e.claude.last.count)"
+        case .guide: return "A cosa serve"
+        case .styles: return "Stili iPhone"
+        case .mood: return "Mood: \(mood.title)"
+        }
+    }
+
+    @ViewBuilder
+    private func panel(_ d: GemsDetail, _ e: CampoEngine, _ s: CampoStyle) -> some View {
+        switch d {
+        case .trials: trials(e, s)
+        case .today: today(s)
+        case .collection:
             HStack(alignment: .top, spacing: 14) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Giro \(stats.round.number) di oggi").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-                    let holes = stats.round.holes
-                    HStack(spacing: 4) {
-                        ForEach(0..<GemStats.roundHoles, id: \.self) { i in
-                            GemView(gem: i < holes.count ? holes[i].gem : nil, size: 22)
-                        }
-                    }
-                    Text(holes.isEmpty ? "Nessuna buca oggi: la prima stima di Claude apre il giro."
-                         : "Buca \(holes.count) di \(GemStats.roundHoles)")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
-                    Text("Collezione").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).padding(.top, 6)
-                    ForEach(Gem.allCases, id: \.self) { gem in
-                        HStack(spacing: 8) {
-                            GemView(gem: gem, size: 20)
-                            Text(gem.hole).font(.system(size: 12, weight: .semibold))
-                            Text("\(gem.name.lowercased()), \(gem.rule)").font(.system(size: 11)).foregroundStyle(.secondary)
-                            Spacer()
-                            Text("\(stats.count(gem))").font(.timer(13, .bold))
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Gemme per giorno, ultime 2 settimane").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-                    Chart(stats.perDay(14)) { row in
-                        BarMark(x: .value("Giorno", row.date, unit: .day), y: .value("Buche", row.count))
-                            .foregroundStyle(by: .value("Gemma", row.gem.name))
-                            .cornerRadius(3)
-                    }
-                    .chartForegroundStyleScale(domain: Gem.allCases.map(\.name), range: Gem.allCases.map { $0.tones[1] })
-                    .chartXAxis {
-                        AxisMarks(values: .stride(by: .day)) { _ in
-                            AxisGridLine()
-                            AxisValueLabel(format: .dateTime.day().month(.abbreviated), centered: true)
-                        }
-                    }
-                    .frame(height: 190)
-                }
-                .frame(maxWidth: .infinity)
+                collection(s).frame(maxWidth: .infinity)
+                perDay(s).frame(maxWidth: .infinity)
             }
-            GemsGuide(stats: stats)
-            Text("Stili del widget iPhone").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-            HStack(spacing: 8) {
-                ForEach(WidgetTheme.allCases, id: \.self) { theme in
-                    let won = theme.isUnlocked(stats)
-                    HStack(spacing: 8) {
-                        Text(won ? theme.emoji : "🔒").font(.system(size: 20))
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(theme.name).font(.system(size: 12, weight: .semibold))
-                            Text(won ? "scrivi «\(theme.rawValue)» nel Parameter del widget" : theme.how)
-                                .font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(2)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .padding(8)
-                    .frame(maxWidth: .infinity)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(won ? Gem.emerald.tones[1].opacity(0.12) : Color.primary.opacity(0.04)))
-                    .opacity(won ? 1 : 0.65)
-                }
+        case .minigolf: minigolf(e)
+        case .claude: claude(e, s)
+        case .guide:
+            VStack(alignment: .leading, spacing: 8) {
+                GemsGuide(stats: stats)
+                Text("Come si contano: ogni task con la stima di Claude è una buca e la stima è il suo par. Una \(mood.good) vale i suoi punti più 25 per ogni \(mood.good) di fila prima, fino a +250.")
+                    .font(CampoFont.text(11)).foregroundStyle(s.muted).fixedSize(horizontal: false, vertical: true)
             }
-            Text("Come si contano: ogni task con la stima di Claude è una buca e la stima è il suo par. Una gemma vale i suoi punti più 25 per ogni gemma di fila prima, fino a +250.")
-                .font(.system(size: 10.5)).foregroundStyle(.secondary)
+        case .styles: PhoneThemeTiles(stats: stats, mood: mood)
+        case .mood:
+            VStack(alignment: .leading, spacing: 6) {
+                GameMoodPicker().frame(maxWidth: 420, alignment: .leading)
+                Text("Le regole non cambiano: cambiano i nomi e i segni.").font(CampoFont.text(11)).foregroundStyle(s.muted)
+            }
         }
     }
 
-    private func tile(_ label: String, _ value: String, _ sub: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.system(size: 11)).foregroundStyle(.secondary)
-            Text(value).font(.system(size: 20, weight: .bold, design: .rounded).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
-            Text(sub).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(2)
+    /// The trials of the hole with their reasons, what to do, the powers on.
+    @ViewBuilder
+    private func trials(_ e: CampoEngine, _ s: CampoStyle) -> some View {
+        if let hole = e.current {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Buca \(hole.rule.number) · \(hole.rule.title): le prove").font(CampoFont.display(15)).foregroundStyle(s.ink)
+                ForEach(Array(zip(hole.rule.trials, hole.trials).enumerated()), id: \.offset) { _, pair in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(pair.1.done ? "fatta" : "da fare").font(CampoFont.display(11, .semibold))
+                            .foregroundStyle(pair.1.done ? s.done : s.muted).frame(width: 46, alignment: .leading)
+                        Text("\(pair.1.name): \(e.evidence(pair.0, pair.1))")
+                            .font(CampoFont.text(11.5)).foregroundStyle(s.ink).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                if let tip = e.tip(for: hole) {
+                    Text("Cosa fare: " + tip).font(CampoFont.text(11)).foregroundStyle(s.muted).fixedSize(horizontal: false, vertical: true)
+                }
+                Text("Poteri: \(e.powersText).").font(CampoFont.text(11)).foregroundStyle(s.muted).fixedSize(horizontal: false, vertical: true)
+            }
+        } else {
+            Text("Tutte le buche sono chiuse.").font(CampoFont.text(12)).foregroundStyle(s.muted)
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
     }
 
-    private func grouped(_ n: Int) -> String { n.formatted(.number.locale(Locale(identifier: "it_IT"))) }
+    /// Level, today, streak and the challenge of the day, each with its why.
+    private func today(_ s: CampoStyle) -> some View {
+        let level = stats.level
+        let c = stats.challenge
+        let progress = c.progress(stats.today)
+        return HStack(alignment: .top, spacing: 10) {
+            CampoFigure(label: "Livello", value: level.name,
+                        why: level.next.map { "\(grouped(stats.points)) punti: \($0.name) è a \(grouped($0.points))" }
+                            ?? "\(grouped(stats.points)) punti: sei in cima")
+            CampoFigure(label: "Oggi", value: "+\(grouped(stats.todayPoints))",
+                        why: "\(mood.goods(stats.today.filter(\.gem.isGem).count)) su \(stats.today.count) buche di oggi")
+            CampoFigure(label: "Serie", value: "\(stats.streak) di fila",
+                        why: "ogni \(mood.good) di fila vale 25 punti in più, fino a +250; il record è \(stats.bestStreak)")
+            CampoFigure(label: "Sfida di oggi", value: progress >= c.goal ? "vinta" : "\(min(progress, c.goal)) di \(c.goal)",
+                        why: "\(c.text); cambia ogni giorno", accent: progress >= c.goal ? s.done : nil)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func minigolf(_ e: CampoEngine) -> some View {
+        CampoFigure(label: "Minigolf",
+                    value: e.nextField.map { "\(grouped(e.played)) di \(grouped($0.need))" } ?? "tutti aperti",
+                    why: (e.nextField.map { "buche fatte verso il \($0.name); " } ?? "")
+                        + "si gioca su: \(e.fields.map(\.name).joined(separator: ", "))"
+                        + (e.isOn(.strongClub) ? ", con la mazza forte (buca 4)." : "."))
+            .frame(maxWidth: 520, alignment: .leading)
+    }
+
+    private func claude(_ e: CampoEngine, _ s: CampoStyle) -> some View {
+        let c = e.claude
+        return VStack(alignment: .leading, spacing: 6) {
+            CampoFigure(label: "Anche Claude gioca", value: c.marks.isEmpty ? "–" : "\(c.inside) su \(c.last.count)",
+                        why: c.marks.isEmpty ? "ancora nessuna stima da contare"
+                            : "stime nelle ultime \(c.last.count): \(c.counts), contro la forchetta dell'hook; serie \(c.streak), record \(c.best)",
+                        accent: !c.marks.isEmpty && Double(c.inside) >= 0.7 * Double(c.last.count) ? s.done : nil)
+            Text(ClaudeScore.why).font(CampoFont.text(11)).foregroundStyle(s.muted).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// Today's round as a score card: the holes on top, the result under each, the score against par.
+    private func roundCard(_ s: CampoStyle) -> some View {
+        let round = stats.round
+        let toPar = round.holes.reduce(0) { $0 + CampoHole.toPar($1.gem) }
+        return VStack(alignment: .leading, spacing: 7) {
+            Text("GIRO \(round.number) DI OGGI").campoEyebrow(s)
+            CampoScoreCard {
+                HStack(spacing: 0) {
+                    Text("BUCA").frame(width: 62, alignment: .leading).padding(.leading, 10)
+                    ForEach(1...GemStats.roundHoles, id: \.self) { Text("\($0)").frame(maxWidth: .infinity) }
+                    Text("SUL PAR").frame(width: 70)
+                }
+            } rows: {
+                HStack(spacing: 0) {
+                    Text(mood.rowLabel).font(CampoFont.text(12, .semibold)).foregroundStyle(s.muted)
+                        .frame(width: 62, alignment: .leading).padding(.leading, 10)
+                    ForEach(0..<GemStats.roundHoles, id: \.self) { i in
+                        ResultMark(gem: i < round.holes.count ? round.holes[i].gem : nil, size: 18, mood: mood)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .overlay(alignment: .leading) { Rectangle().fill(s.line).frame(width: 1) }
+                    }
+                    Text(round.holes.isEmpty ? "–" : CampoData.signed(toPar, par: true))
+                        .font(CampoFont.display(17)).foregroundStyle(toPar < 0 ? s.done : s.ink)
+                        .frame(minWidth: 70, maxWidth: 70, maxHeight: .infinity)
+                        .overlay(alignment: .leading) { Rectangle().fill(s.line).frame(width: 1) }
+                }
+                .frame(height: 34)
+            }
+            Text(round.holes.isEmpty ? "Nessuna buca oggi: la prima stima di Claude apre il giro."
+                 : "\(round.holes.count) buche su \(GemStats.roundHoles). Sul par: \(mood.parLine).")
+                .font(CampoFont.text(11)).foregroundStyle(s.muted)
+        }
+    }
+
+    private func collection(_ s: CampoStyle) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text("COLLEZIONE").campoEyebrow(s)
+            VStack(spacing: 0) {
+                ForEach(Array(Gem.allCases.enumerated()), id: \.offset) { i, gem in
+                    HStack(spacing: 10) {
+                        ResultMark(gem: gem, size: 20, mood: mood)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(mood.name(gem)).font(CampoFont.display(14)).foregroundStyle(s.ink)
+                            Text("\(mood.detail(gem)): \(gem.points) punti")
+                                .font(CampoFont.text(11)).foregroundStyle(s.muted).lineLimit(1)
+                        }
+                        Spacer(minLength: 6)
+                        Text(grouped(stats.count(gem))).font(CampoFont.display(17)).foregroundStyle(s.ink)
+                    }
+                    .padding(.vertical, 7).padding(.horizontal, 10)
+                    .overlay(alignment: .top) { if i > 0 { Rectangle().fill(s.line).frame(height: 1) } }
+                }
+            }
+            .campoPaper(s, radius: 8)
+        }
+    }
+
+    private func perDay(_ s: CampoStyle) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(mood.perDayTitle).campoEyebrow(s)
+            Chart(stats.perDay(14)) { row in
+                BarMark(x: .value("Giorno", row.date, unit: .day), y: .value("Buche", row.count))
+                    .foregroundStyle(by: .value("Esito", mood.name(row.gem)))
+                    .cornerRadius(3)
+            }
+            .chartForegroundStyleScale(domain: Gem.allCases.map { mood.name($0) }, range: Gem.allCases.map { mood.color($0, s) })
+            .chartXAxis {
+                AxisMarks(values: .stride(by: .day)) { _ in
+                    AxisGridLine().foregroundStyle(s.line)
+                    AxisValueLabel(format: .dateTime.day().month(.abbreviated), centered: true)
+                        .font(CampoFont.text(9.5)).foregroundStyle(s.muted)
+                }
+            }
+            .chartYAxis {
+                AxisMarks { _ in
+                    AxisGridLine().foregroundStyle(s.line)
+                    AxisValueLabel().font(CampoFont.text(10)).foregroundStyle(s.muted)
+                }
+            }
+            .frame(height: 168)
+            .padding(10)
+            .campoPaper(s, radius: 8)
+        }
+    }
+
+    private func grouped(_ n: Int) -> String { CampoData.grouped(n) }
 }
 
-/// What the gems are for: what they measure, what yours say now (with something to do about it)
-/// and a goal to keep.
-struct GemsGuide: View {
+/// What the card keeps behind a chip.
+enum GemsDetail: String, CaseIterable, Identifiable {
+    case trials, today, collection, minigolf, claude, guide, styles, mood
+    var id: String { rawValue }
+
+    /// For a snapshot: TASKETA_DEBUG_DASH with a detail's name opens it (styles, trials…).
+    static var debugOpen: GemsDetail? { DashDebug.flags.lazy.compactMap { GemsDetail(rawValue: $0) }.first }
+}
+
+/// The style the iPhone widget uses, picked on the Mac with «Usa sull'iPhone»: sent in /status as
+/// "theme", and the widget takes it when its Parameter field is empty (the Parameter still wins).
+enum PhoneTheme {
+    static let key = "phoneTheme"
+    static let auto = "auto"
+
+    /// The pick, sent only once it is won: anything else is light or dark like the iPhone.
+    static func current(won: [String]) -> String {
+        let pick = UserDefaults.standard.string(forKey: key) ?? auto
+        return won.contains(pick) ? pick : auto
+    }
+}
+
+extension WidgetTheme {
+    /// What it looks like on the iPhone, in a line.
+    var about: String {
+        switch self {
+        case .fairway: return "Prato verde, testo chiaro, «in corso» in giallo."
+        case .notte: return "Blu notte, quasi nero, «in corso» in verde acqua."
+        case .oro: return "Oro, testo marrone scuro, «in corso» in verde."
+        }
+    }
+
+    /// The widget's own colours (THEMES in TaskETA.js): background top and bottom, text, secondary text, «in corso».
+    var preview: (top: Color, bottom: Color, text: Color, muted: Color, running: Color) {
+        func c(_ hex: UInt32) -> Color {
+            Color(red: Double((hex >> 16) & 0xff) / 255, green: Double((hex >> 8) & 0xff) / 255, blue: Double(hex & 0xff) / 255)
+        }
+        switch self {
+        case .fairway: return (c(0x1A5E41), c(0x092A1E), c(0xF3F7EF), c(0xA9C7B5), c(0xFFD66B))
+        case .notte: return (c(0x18204A), c(0x04060E), c(0xEAF0FF), c(0x8C96BF), c(0x7CF7D4))
+        case .oro: return (c(0xFFF7D6), c(0xDDB24C), c(0x3A2A05), c(0x77591A), c(0x1C8F52))
+        }
+    }
+}
+
+/// The iPhone widget's styles as tiles: a small preview of each, a line on what it looks like, and
+/// «Usa sull'iPhone», or the padlock with how to win it. No more names to type in the Parameter.
+struct PhoneThemeTiles: View {
     let stats: GemStats
-    /// Gems in the last 18 holes: from here on the estimates are good enough to plan with.
-    static let goal = 0.7
+    let mood: GameMood
+    @AppStorage(PhoneTheme.key) private var pick = PhoneTheme.auto
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        let s = CampoStyle(scheme)
+        let won = WidgetTheme.allCases.filter { $0.isUnlocked(stats) }.map(\.rawValue)
+        let inUse = won.contains(pick) ? pick : PhoneTheme.auto
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 10) {
+                tile(id: PhoneTheme.auto, name: "Automatico", about: "Chiaro o scuro, come l'iPhone.", won: true, how: nil, inUse: inUse, s) {
+                    AutoPreview()
+                }
+                ForEach(WidgetTheme.allCases, id: \.self) { t in
+                    tile(id: t.rawValue, name: t.name, about: t.about, won: won.contains(t.rawValue), how: t.how(mood), inUse: inUse, s) {
+                        ThemePreview(theme: t)
+                    }
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Text("Il widget cambia da solo al prossimo aggiornamento, di solito entro pochi minuti. Se nel Parameter del widget è scritto uno stile, vince quello.")
+                .font(CampoFont.text(11)).foregroundStyle(s.muted).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func tile<Preview: View>(id: String, name: String, about: String, won: Bool, how: String?, inUse: String,
+                                     _ s: CampoStyle, @ViewBuilder preview: () -> Preview) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ZStack {
+                preview()
+                if !won { CampoLock(size: 12, onDrawing: true) }
+            }
+            .frame(height: 56)
+            .opacity(won ? 1 : 0.7)
+            Text(name).font(CampoFont.display(14)).foregroundStyle(won ? s.ink : s.muted)
+            Text(about).font(CampoFont.text(11)).foregroundStyle(s.muted).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if !won {
+                Text("Da vincere: \(how ?? "")").font(CampoFont.text(11, .semibold)).foregroundStyle(s.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if inUse == id {
+                Text("In uso sull'iPhone").font(CampoFont.text(11.5, .semibold)).foregroundStyle(s.done)
+            } else {
+                Button("Usa sull'iPhone") { pick = id }.controlSize(.small)
+            }
+        }
+        .padding(9)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .campoPaper(s)
+    }
+}
+
+/// A small Home widget in a style: its background, a task's name, a bar and «in corso».
+struct ThemePreview: View {
+    let theme: WidgetTheme
+
+    var body: some View {
+        let p = theme.preview
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .fill(LinearGradient(colors: [p.top, p.bottom], startPoint: .top, endPoint: .bottom))
+            .overlay(alignment: .topLeading) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("MarathonBet").font(.system(size: 10, weight: .semibold)).foregroundStyle(p.text)
+                    Capsule().fill(p.muted.opacity(0.35)).frame(height: 6)
+                        .overlay(alignment: .leading) { Capsule().fill(p.running).frame(width: 44, height: 6) }
+                    Text("in corso · 4:12").font(.system(size: 9, weight: .semibold)).foregroundStyle(p.running)
+                }
+                .padding(8)
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+/// "Automatico": the widget light by day, dark by night, like the iPhone.
+struct AutoPreview: View {
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        HStack(spacing: 0) {
+            half(bg: .white, text: Color(white: 0.11), label: "chiaro")
+            half(bg: Color(white: 0.11), text: Color(white: 0.96), label: "scuro")
+        }
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
+        .accessibilityHidden(true)
+    }
+
+    private func half(bg: Color, text: Color, label: String) -> some View {
+        ZStack(alignment: .topLeading) {
+            bg
+            VStack(alignment: .leading, spacing: 4) {
+                Text(label).font(.system(size: 10, weight: .semibold)).foregroundStyle(text)
+                Capsule().fill(Color(red: 0.20, green: 0.78, blue: 0.35)).frame(width: 28, height: 6)
+            }
+            .padding(8)
+        }
+    }
+}
+
+/// The results as a widget: the level and the way to the next one, or the whole card (scrolling inside).
+struct GemsWidget: View {
+    let stats: GemStats
+    let size: WidgetSize
+    @Environment(\.colorScheme) private var scheme
+    @AppStorage(GameMood.key) private var moodRaw = GameMood.fallback.rawValue
+
+    var body: some View {
+        let mood = GameMood(rawValue: moodRaw) ?? .fallback
+        if size.height >= 2 {
+            CampoPlate(title: mood.cardTitle, subtitle: mood.cardSubtitle) {
+                if DashDebug.snapshot {
+                    GemsCard(stats: stats)
+                } else {
+                    ScrollView { GemsCard(stats: stats).padding(.trailing, 8) }
+                }
+            }
+        } else {
+            let level = stats.level
+            CampoPlate(title: mood.cardTitle,
+                       subtitle: "\(level.name), \(CampoData.grouped(stats.points)) punti, oggi +\(CampoData.grouped(stats.todayPoints))",
+                       compact: true) {
+                VStack(alignment: .leading, spacing: 5) {
+                    if let next = level.next {
+                        CampoBar(share: Double(stats.points - level.floor) / Double(max(1, next.points - level.floor)))
+                        Text("\(CampoData.grouped(next.points - stats.points)) punti a \(next.name)")
+                            .font(CampoFont.text(11.5)).foregroundStyle(CampoStyle(scheme).muted)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// What the results are for: what they measure, what yours say now (with something to do about
+/// it) and a goal to keep.
+struct GemsGuide: View {
+    let stats: GemStats
+    /// Results at par or better in the last 18 holes: from here on the estimates are good enough to plan with.
+    static let goal = 0.7
+    @Environment(\.colorScheme) private var scheme
+    @AppStorage(GameMood.key) private var moodRaw = GameMood.fallback.rawValue
+    private var mood: GameMood { GameMood(rawValue: moodRaw) ?? .fallback }
+
+    var body: some View {
+        let s = CampoStyle(scheme)
         let recent = Array(stats.holes.suffix(GemStats.roundHoles))
         let gems = recent.filter(\.gem.isGem).count
         let share = recent.isEmpty ? 0 : Double(gems) / Double(recent.count)
-        HStack(alignment: .top, spacing: 12) {
-            block("💡 A cosa servono",
-                  "Misurano quanto puoi fidarti del ⏱ che Claude scrive all'inizio di ogni risposta. Non danno un voto a te né a Claude: dicono se quel «~10 min» è un tempo su cui puoi organizzarti.")
-            block("🔎 Cosa ti dicono adesso", reading(recent) + worstProject)
+        HStack(alignment: .top, spacing: 10) {
+            block("A cosa servono",
+                  "Misurano quanto puoi fidarti della stima di tempo che Claude scrive all'inizio di ogni risposta. Non danno un voto a te né a Claude: dicono se quel «~10 min» è un tempo su cui puoi organizzarti.", s)
+            block("Cosa ti dicono adesso", reading(recent) + worstProject, s)
             VStack(alignment: .leading, spacing: 6) {
-                Text("🎯 Il fine").font(.system(size: 12, weight: .bold))
-                Text("Tenere almeno il \(safeInt(GemsGuide.goal * 100))% di gemme nelle ultime \(GemStats.roundHoles) buche: vuol dire stime su cui puoi pianificare la giornata.")
-                    .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.primary.opacity(0.07))
-                        Capsule().fill(share >= GemsGuide.goal ? Pace.green.gradient : Pace.yellow.gradient)
-                            .frame(width: max(8, geo.size.width * share))
-                        Rectangle().fill(Color.primary.opacity(0.55)).frame(width: 2)
-                            .offset(x: geo.size.width * GemsGuide.goal - 1)
-                    }
-                }
-                .frame(height: 9)
+                Text("Il fine").font(CampoFont.display(15)).foregroundStyle(s.ink)
+                Text("Tenere almeno il \(safeInt(GemsGuide.goal * 100))% di \(mood.goods) nelle ultime \(GemStats.roundHoles) buche: vuol dire stime su cui puoi pianificare la giornata.")
+                    .font(CampoFont.text(11)).foregroundStyle(s.muted).fixedSize(horizontal: false, vertical: true)
+                CampoBar(share: share, color: share >= GemsGuide.goal ? s.done : s.wood, mark: GemsGuide.goal)
+                    .padding(.vertical, 2)
                 Text(recent.isEmpty ? "Ancora nessuna buca."
-                     : "Sei al \(safeInt(share * 100))%: \(gems) gemme su \(recent.count) buche\(share >= GemsGuide.goal ? ", obiettivo raggiunto" : "").")
-                    .font(.system(size: 11, weight: .semibold))
+                     : "Sei al \(safeInt(share * 100))%: \(mood.goods(gems)) su \(recent.count) buche\(share >= GemsGuide.goal ? ", obiettivo raggiunto" : "").")
+                    .font(CampoFont.text(11.5, .semibold)).foregroundStyle(share >= GemsGuide.goal ? s.done : s.ink)
             }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
+            .padding(11)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .campoPaper(s)
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     /// The reading of the last holes, with a piece of advice.
@@ -518,10 +880,10 @@ struct GemsGuide: View {
         let sapphires = Double(recent.filter { $0.gem == .sapphire }.count) / n
         let gems = Double(recent.filter(\.gem.isGem).count) / n
         if pebbles >= 0.4 {
-            return "Tanti sassi: i task si rivelano più grossi di come li chiedi. Spezzali in passi più piccoli o dai più contesto nel prompt, e le stime torneranno affidabili."
+            return "Tanti \(mood.bads): i task si rivelano più grossi di come li chiedi. Spezzali in passi più piccoli o dai più contesto nel prompt, e le stime torneranno affidabili."
         }
         if sapphires >= 0.35 {
-            return "Tanti zaffiri: Claude si tiene largo e finisce prima del previsto. Puoi chiedergli di più in una volta sola."
+            return "Tanti \(mood == .minigolf ? "birdie" : "zaffiri"): Claude si tiene largo e finisce prima del previsto. Puoi chiedergli di più in una volta sola."
         }
         if gems >= GemsGuide.goal {
             return "Stime affidabili: usale per organizzarti. Un «~10 min» è un caffè, un «~30 min» una call."
@@ -531,16 +893,16 @@ struct GemsGuide: View {
 
     private var worstProject: String {
         guard let worst = stats.pebblesByProject.max(by: { $0.value < $1.value }), worst.value >= 2 else { return "" }
-        return " Sfora di più in \(worst.key): \(worst.value) sassi negli ultimi 30 giorni."
+        return " Sfora di più in \(worst.key): \(mood.bads(worst.value)) negli ultimi 30 giorni."
     }
 
-    private func block(_ title: String, _ text: String) -> some View {
+    private func block(_ title: String, _ text: String, _ s: CampoStyle) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.system(size: 12, weight: .bold))
-            Text(text).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(title).font(CampoFont.display(15)).foregroundStyle(s.ink)
+            Text(text).font(CampoFont.text(11)).foregroundStyle(s.muted).fixedSize(horizontal: false, vertical: true)
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
+        .padding(11)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .campoPaper(s)
     }
 }

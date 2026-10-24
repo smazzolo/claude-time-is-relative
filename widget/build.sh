@@ -32,6 +32,7 @@ xcrun --sdk macosx swiftc -O -sdk "$SDK" -target "$(uname -m)-apple-macos14.0" \
   -o "$APP.tmp/Contents/MacOS/TaskETA" Sources/*.swift
 cp Info.plist "$APP.tmp/Contents/Info.plist"
 cp iphone/TaskETA.js "$APP.tmp/Contents/Resources/TaskETA.js" # the iPhone widget, filled in by the settings
+cp -R campo "$APP.tmp/Contents/Resources/campo" # the game's map for the dashboard, with its Barlow fonts (OFL)
 codesign --force --sign - "$APP.tmp" >/dev/null 2>&1
 rm -rf "$APP"
 mv "$APP.tmp" "$APP"

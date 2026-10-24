@@ -1,14 +1,14 @@
 import AppKit
 import SwiftUI
 
-/// Hover to click (Settings > Dove vederli, on by default): rest the pointer on a control and,
-/// after a moment shown by a line filling under it, it acts as if clicked. Once per visit: move
-/// away to arm it again. Over it the pointer turns into a hand. Used only on actions that open or
+/// Hover to click (Settings > Dove vederli, on by default): the pointer on a control acts as a
+/// click at once (Nick: "istantaneo, non mezzo secondo"). Once per visit: move away to arm it
+/// again. A delay above zero brings back the line filling under it. Over it the pointer turns into a hand. Used only on actions that open or
 /// show something (an analysis, the dashboard, a folder, more rows), never on ones that remove,
 /// send or change something.
 struct DwellClick: ViewModifier {
     let action: () -> Void
-    var delay: Double = 0.8
+    var delay: Double = 0
     @AppStorage("dwellClick") private var enabled = true
     @State private var progress: CGFloat = 0
     @State private var pending: DispatchWorkItem?
@@ -34,7 +34,10 @@ struct DwellClick: ViewModifier {
                 }
                 pending?.cancel()
                 pending = nil
-                if hovering, enabled, !fired {
+                if hovering, enabled, !fired, delay <= 0 {
+                    fired = true
+                    action()
+                } else if hovering, enabled, !fired {
                     withAnimation(.linear(duration: delay)) { progress = 1 }
                     let work = DispatchWorkItem {
                         fired = true

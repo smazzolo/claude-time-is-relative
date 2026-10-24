@@ -6,6 +6,7 @@ La versione di task-eta usata da Starcks: branch `starcks`, partita dal commit `
 
 | Tag | Cosa porta |
 |---|---|
+| `yako-v2.7` | Dashboard a widget da spostare e ridimensionare, prima i dati, esiti in parole semplici, statistiche inutili («Doomscrolling evitato»), sigle e loghi dei progetti. Il gioco a livelli: «Il campo» in Analytics, poteri, minigolf con mazza forte, ghiaccio e biliardo, e anche Claude gioca (una riga nell'hook). Mood del gioco a scelta (Minigolf o Gemme), card corta con i dettagli al passaggio. Widget iPhone solo con le sessioni in barre, stili applicati con un pulsante. Touch Bar che scorre oltre 4 sessioni. Clic al passaggio istantaneo |
 | `yako-v2.6` | Widget iPhone senza copia-incolla (lo script arriva da iCloud) e mai bloccato, col tempo prima di tutto nel blocco schermo, chiaro o scuro, e 3 stili da vincere. Analisi della settimana scritta da un agente esterno. TaskETA nella Touch Bar. Clic restando sopra con il puntatore. La riga del minigolf si accende solo passandoci sopra. Progetto del gioco a livelli in `docs/gioco-progressione.md` |
 | `yako-v2.5` | Gemme delle stime, sul Mac e sull'iPhone, con la spiegazione di a cosa servono. Il minigolf si sblocca in due soli modi: il 101° clic, o il pallino trascinato tenendo ⌘ M G |
 | `yako-v2.4` | Il dinosauro delle 69 sponde: "Coming soon" |
@@ -64,11 +65,22 @@ Durano 3,5 secondi nella riga. Con "Riduci movimento" resta solo il timbro.
 - Si apre con il doppio clic sull'intestazione del pannello o della tendina, dalla rotellina e dal menu TaskETA (⌘D).
 - Legge l'indice solo quando la apri e lo libera quando la chiudi.
 
+**A widget** (v2.7)
+- Griglia a 4 colonne. Ogni riquadro è un widget da 1×1 a 4×4 (4×5 per «Il campo»). «Modifica» o ⌘E per trascinarli, cambiarne la misura e toglierli; «Aggiungi» e «Ripristina». La disposizione resta nelle preferenze (`dashboardLayout`).
+- Prima i dati: il confronto col periodo prima, «Dove sbagliano le stime» per tipo, modello e progetto, «Adesso» dal vivo. Il periodo parte da 7 giorni e resta quello scelto; 7 e 30 giorni sono giorni interi.
+- Gli esiti in parole semplici (Stima centrata, Più veloce, Nella forchetta, Sforata), con il timbro come nota piccola.
+- **Statistiche inutili**, da scegliere con «Personalizza». La prima è «Doomscrolling evitato»: i minuti passati al minigolf invece che sui social mentre Claude lavora.
+- Sigle colorate dei progetti, o il loro logo da `~/.claude/task-eta/logos/` («Loghi»), e un simbolo per ogni modello.
+- All'apertura numeri e barre salgono una volta sola; niente con «Riduci movimento».
+- L'analisi della settimana è un widget: si apre passando sull'icona.
+- Gemme, minigolf e serie sono nascosti di partenza: si aggiungono con «Aggiungi».
+
 ## Impostazioni
 
 - Le trovi dietro la rotellina della tendina e in una finestra loro (v2), dal menu TaskETA (⌘,) e dalla dashboard.
 - Gruppi: dove vederli, avvisi, privacy, iPhone, sistema.
 - Il menu TaskETA ha anche Modifica (copia e incolla) e Finestra.
+- **Clic restando sopra con il puntatore** (v2.6, acceso di base): sui comandi che aprono o mostrano qualcosa (un'analisi, la dashboard, una cartella, altre righe) basta passarci sopra. Dalla v2.7 è istantaneo, una volta per passaggio, con la manina. Mai su quelli che tolgono, mandano o cambiano qualcosa.
 
 ## Widget per iPhone (v2.3)
 
@@ -85,8 +97,9 @@ Durano 3,5 secondi nella riga. Con "Riduci movimento" resta solo il timbro.
 - **Mai bloccato:** iOS dà al widget pochi secondi. Il widget chiede insieme all'IP e al nome del Mac, tiene la prima risposta e dopo 4 secondi mostra gli ultimi dati in grigio. Se qualcosa si rompe, il widget scrive l'errore e la riga invece di restare vuoto.
 - **Blocco schermo, il tempo prima di tutto:** nel rettangolare il tempo grande (quello che scorre, o quello reale dell'ultimo task), poi cartella e stima, poi la barra o lo sforamento. Le gemme restano nel rotondo e nella Home.
 - **Chiaro o scuro come l'iPhone:** testi e sfondi seguono l'aspetto del telefono; barre e gemme usano un grigio che si legge su entrambi.
-- **Tre stili da vincere** (easter egg): ⛳ Fairway (10.000 punti), 🌙 Golf di notte (10 gemme di fila, le gemme brillano), 🏆 Trofeo (40.000 punti). Si sceglie scrivendo `fairway`, `notte` o `oro` nel Parameter del widget; uno non ancora vinto lascia lo stile normale e dice come vincerlo. Nella dashboard, sotto le gemme, c'è a che punto sei.
-- **Analisi della settimana:** ogni lunedì alle 9 un task programmato dell'app Claude fa da analista esterno. Legge solo i numeri preparati da `widget/insights/export.py`, niente chat né prompt, e scrive `~/.claude/task-eta/insights.json`. La dashboard la mostra in cima («Leggi l'analisi»); nel widget medio e grande compare la frase in fondo e un tocco apre l'analisi intera. Vedi `widget/insights/README.md`.
+- **Tre stili da vincere** (easter egg): ⛳ Fairway (10.000 punti), 🌙 Golf di notte (10 gemme di fila, le gemme brillano), 🏆 Trofeo (40.000 punti). Nella v2.6 si sceglievano scrivendo `fairway`, `notte` o `oro` nel Parameter del widget. **Dalla v2.7 c'è un pulsante:** nel gioco della dashboard, chip «Stili iPhone», ogni stile ha la sua anteprima, una riga su com'è e «Usa sull'iPhone» se è vinto (il lucchetto e come vincerlo, se no). La scelta (`phoneTheme`) arriva al widget come `theme` in `/status` al prossimo aggiornamento; il Parameter, se scritto, vince ancora.
+- **Analisi della settimana:** ogni lunedì alle 9 un task programmato dell'app Claude fa da analista esterno. Legge solo i numeri preparati da `widget/insights/export.py`, niente chat né prompt, e scrive `~/.claude/task-eta/insights.json`. La dashboard la mostra («Leggi l'analisi», dalla v2.7 un widget). Vedi `widget/insights/README.md`.
+- **Solo le sessioni** (v2.7, voluto da Nick: «mi serve per restare collegato al PC»): il widget è una vista a distanza del pannello del Mac. Tante barre come nella lista, prima chi ti aspetta, poi chi gira; niente analisi (percentuali, ore, statistiche, gemme e analisi della settimana sono tolte). Piccolo: la sessione più urgente e «Le altre…»; medio: 2 o 3 righe compatte; grande: 5 o 6 righe; il blocco schermo resta col tempo prima di tutto. Il server manda solo quello che serve (circa 2 KB).
 
 
 ## Touch Bar
@@ -102,8 +115,8 @@ Progettata da un revisore esterno (un agente senza il contesto della chat) e poi
   6. ⚑ il giro di oggi ("11/18").
 - **Un tocco riempie la Touch Bar** (un altro tocco, la ✕ o 20 secondi senza tocchi la chiudono):
   - ✕;
-  - fino a 4 sessioni come pulsanti, ordinate per urgenza: chi ti aspetta (con cosa: domanda, piano, permesso…), chi rischia di più, i job in background, i turni appena finiti, i fermi. Un tocco apre la chat di quella sessione;
-  - "+N ›" per le altre;
+  - un pulsante per sessione, ordinate per urgenza: chi ti aspetta (con cosa: domanda, piano, permesso…), chi rischia di più, i job in background, i turni appena finiti, i fermi. Un tocco apre la chat di quella sessione;
+  - oltre 4 sessioni la fila scorre di lato (v2.7): "+N ›" porta alle altre, "‹" torna all'inizio;
   - il giro contro il par ("Giro 6, buca 2/18, +1"): un tocco apre la dashboard.
 - Senza sessioni: "Nessuna sessione nell'ultima ora" e «Apri Claude».
 - Usa le chiamate private di DFRFoundation (come MTMR e Pock): su un Mac senza Touch Bar non fanno niente. Si spegne in Impostazioni > Dove vederli. `TaskETA --touchbar-snapshot file.png` la disegna con i task di prova.
@@ -131,6 +144,21 @@ Progettata da un revisore esterno (un agente senza il contesto della chat) e poi
   - nella dashboard, sotto "Il gioco", accanto al minigolf;
   - sull'iPhone, nel widget.
 - **Niente viene salvato:** tutto si ricava dall'indice di task-eta.
+- **Il mood del gioco** (v2.7): le regole sono le stesse, il vestito si sceglie in Impostazioni > Gioco o in fondo alla card (`gameMood`).
+  - Minigolf, di partenza: «Lo scorecard» con i segni del golf (hole in one disco pieno nell'anello, birdie cerchio, par punto, bogey quadrato).
+  - Gemme: diamanti, zaffiri, smeraldi e sassi.
+  - Seguono il mood la card, il campo e la Touch Bar. Per un mood nuovo basta un `case` in `GameMood.swift`.
+- **Card corta** (v2.7): a riposo la buca in corso, lo scorecard di oggi sul par e il prossimo potere. Il resto sta dietro 8 chip (Prove, Oggi, Collezione, Minigolf, Claude, A cosa serve, Stili iPhone, Mood): si apre appena ci passi sopra, resta finché il puntatore è sui chip o sul riquadro, un clic lo tiene aperto.
+
+## Il gioco a livelli (v2.7)
+
+Il progetto completo è in `docs/gioco-progressione.md`; la mappa anche come artifact privato.
+
+- **Il campo**: 9 buche, una per livello, con le stesse soglie di punti. I punti portano al green, le prove mettono in buca, la buca chiusa accende un potere. Tre zone: il Pratone dei Gardens (buche 1–3, una prova), Trump Lake (4–6, due prove), Monte Donato (7–9, tre prove).
+- In Analytics è il widget «Il campo» (4×5): la mappa del parco, con una scheda per ogni buca ed edificio al passaggio del puntatore. La pagina vive solo con Analytics aperta e prende i numeri dall'app; font Barlow (OFL) in `widget/campo/`.
+- `CampoEngine.swift` dice a che buca sei, le prove e i poteri, ognuno con il suo perché e «Cosa fare». `TaskETA --course-report` lo stampa.
+- **Il minigolf cambia** (`GolfRules.swift`): mazza forte con la buca 4, Campo ghiacciato a 200 buche fatte (la pallina scivola), Biliardo a 888 (6 buche). Solo numeri letti a inizio partita. In fondo al minigolf c'è il campo scelto; un clic sceglie quello della partita dopo.
+- **Anche Claude gioca**: l'hook aggiunge al blocco `[task-eta]` una riga con il punteggio delle stime di Claude, misurato sulla forchetta dell'hook (circa 55 token, +4 ms). `task_eta.py score` lo mostra, `score off` e `score on` spengono e accendono la riga; anche `TASK_ETA_SCORE=off`.
 
 ## Easter egg: il pallino e il minigolf
 
@@ -204,6 +232,9 @@ Per installarla, chiudi la TaskETA in esecuzione, copia `widget/build/TaskETA.ap
 - `--snapshot file.png [--dark]` disegna il pannello. Con `--demo` usa task di esempio; con `--celebrate` mostra le quattro animazioni; con `--burst` i 69 pallini; con `--compact` il pannello corto; con `--holeinone N` la festa di una buca con N sponde; con `--dino S` il dinosauro dopo S secondi (2 per "Coming soon", 4 per il retro del cartello).
 - `--dashboard-snapshot file.png [--dark]` disegna la dashboard con l'indice vero.
 - `--cheer N` fa sentire l'esultanza di una buca con N sponde (0–3).
+- `--touchbar-snapshot file.png` disegna la Touch Bar; `--touchbar-demo` fa girare gli stati sulla Touch Bar vera dell'app aperta per un minuto.
+- `--course-report` dice a che buca sei nel campo, con ogni prova e il suo perché.
+- `--phone-script` scrive lo script del widget iPhone in iCloud Drive > Scriptable.
 
 **Interruttori per l'app in esecuzione**:
 - `TASKETA_DEBUG_REGULAR=1`: icona nel Dock, così gli strumenti che vedono solo le app normali possono fotografarla.
@@ -211,4 +242,5 @@ Per installarla, chiudi la TaskETA in esecuzione, copia `widget/build/TaskETA.ap
 - `TASKETA_DEBUG_TOAST=1`: un avviso di ogni tipo all'avvio.
 - `TASKETA_DEBUG_GOLF=1`: minigolf sbloccato senza salvarlo, e partite di esempio nella dashboard.
 - `TASKETA_DEBUG_GEMS=1`: una giornata di gemme di esempio nella dashboard.
+- `TASKETA_DEBUG_FIELD=ghiaccio` (o `biliardo`): il minigolf su quel campo, senza averlo vinto.
 - `TASKETA_DEBUG_DIR=cartella`: scrive lo stato e le catture lì, 4 volte al secondo.

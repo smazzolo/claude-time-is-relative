@@ -3,8 +3,9 @@ import Network
 import SystemConfiguration
 
 /// The iPhone widget's source. With "iPhone sulla stessa Wi-Fi" on (off by default) a small HTTP
-/// server answers `GET /status` on port 8765 with the menu bar's counts and the visible tasks, for
-/// the Scriptable widget in widget/iphone/. Only devices on one of this Mac's own networks get an
+/// server answers `GET /status` on port 8765 with the menu bar's counts and the sessions of the
+/// panel, row by row as the Mac shows them, for the Scriptable widget in widget/iphone/: the iPhone
+/// as a window on the Mac's sessions, nothing more. Only devices on one of this Mac's own networks get an
 /// answer, and only with the token: away from that Wi-Fi the iPhone cannot reach it at all.
 final class PhoneServer: ObservableObject {
     static let port: UInt16 = 8765
@@ -18,8 +19,8 @@ final class PhoneServer: ObservableObject {
     private let prefs: Prefs
     private var listener: NWListener?
     private var syncTimer: Timer?
-    /// The index's tasks for the gems, read again only when the index changes (on `queue`).
-    private var indexCache: (stamp: String, tasks: [PastTask])?
+    /// The widget styles won so far, worked out from the index again only when it changes (on `queue`).
+    private var stylesCache: (stamp: String, styles: PhoneStyles)?
     private let queue = DispatchQueue(label: "io.github.matteoikarieth96.TaskETA.phone")
 
     init(store: TaskStore, prefs: Prefs) {
@@ -170,16 +171,17 @@ final class PhoneServer: ObservableObject {
         guard path == "/status" else { return send(connection, 404, ["error": "non trovato"]) }
         let auth = lines.dropFirst().first { $0.lowercased().hasPrefix("authorization:") }
             .map { $0.dropFirst("authorization:".count).trimmingCharacters(in: .whitespaces) } ?? ""
-        // The gems come from the index, read here; the store and the token live on the main thread.
-        let game = PhoneGame(GemStats(indexTasks()))
+        // The styles come from the index, read here; the store and the token live on the main thread.
+        let styles = self.styles()
         DispatchQueue.main.async { [weak self] in
             guard let self else { return connection.cancel() }
             guard auth == "Bearer \(self.prefs.phoneToken)" else {
                 return self.queue.async { self.send(connection, 401, ["error": "codice sbagliato"]) }
             }
             var body = self.status()
-            body.game = game
-            body.insights = PhoneInsights(WeeklyInsights.load())  // on the main thread, like the dashboard
+            body.themes = styles.themes
+            body.themeHints = styles.hints.isEmpty ? nil : styles.hints
+            body.theme = PhoneTheme.current(won: styles.themes)
             self.queue.async { self.send(connection, 200, body) }
         }
     }
@@ -194,35 +196,60 @@ final class PhoneServer: ObservableObject {
 
     // MARK: - what the widget gets
 
-    private func indexTasks() -> [PastTask] {
+    /// The widget's three styles are won with the estimates (Gems.swift, WidgetTheme): which ones
+    /// are, and how to win the others. The index is read only when it changes, and not kept.
+    private func styles() -> PhoneStyles {
         let url = store.dir.deletingLastPathComponent().appendingPathComponent("index.json")
         let stamp = fileStamp(url.path)
-        if let cache = indexCache, cache.stamp == stamp { return cache.tasks }
-        let tasks = PastTask.load(from: url)
-        indexCache = (stamp, tasks)
-        return tasks
+        if let cache = stylesCache, cache.stamp == stamp { return cache.styles }
+        let stats = GemStats(PastTask.load(from: url))
+        let styles = PhoneStyles(themes: WidgetTheme.allCases.filter { $0.isUnlocked(stats) }.map(\.rawValue),
+                                 hints: Dictionary(uniqueKeysWithValues: WidgetTheme.allCases.filter { !$0.isUnlocked(stats) }
+                                     .map { ($0.rawValue, $0.how()) }))
+        stylesCache = (stamp, styles)
+        return styles
     }
 
-    /// The menu bar's numbers (running, waiting, finished in the last hour, the longest running
-    /// task and its pace) and the visible tasks in the list's order, names hidden like the list's.
+    /// The menu bar's numbers (waiting, running, finished in the last hour) and the panel's
+    /// sessions in its order, up to 8, each as its row on the Mac: names hidden like the list's.
     func status() -> PhoneStatus {
         let now = store.now
+        let hide = store.hidePrompts
         let visible = store.visible
-        let running = visible.filter { $0.state == .running || $0.state == .background }
-        let longest = running.max { $0.elapsed(at: now) < $1.elapsed(at: now) }
         let task = { (item: TaskItem) in
-            PhoneTask(name: item.shownName(hidePrompts: self.store.hidePrompts), folder: item.folderText,
+            PhoneTask(name: item.shownName(hidePrompts: hide), folder: item.folderText,
                       model: item.modelText, state: "\(item.state)", elapsed: item.elapsed(at: now),
                       estimate: item.estimate, low: item.range?.low, high: item.range?.high,
                       pace: item.pace(at: now).name, over: item.overrunText(at: now, short: true),
-                      overText: item.overrunText(at: now),
-                      end: item.state == .done ? item.data.endTs : nil,
-                      waiting: item.state == .waiting ? item.waitingText(hidePrompts: self.store.hidePrompts) : nil)
+                      note: Self.note(item, now: now, hidePrompts: hide))
         }
         return PhoneStatus(mac: SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Mac", now: now,
-                           running: running.count, waiting: store.waitingCount,
-                           done: visible.filter { $0.state == .done }.count,
-                           longest: longest.map(task), tasks: visible.prefix(8).map(task))
+                           running: visible.filter { $0.state == .running || $0.state == .background }.count,
+                           waiting: store.waitingCount, done: visible.filter { $0.state == .done }.count,
+                           tasks: visible.prefix(8).map(task))
+    }
+
+    /// The words under a row of the panel (TaskRow in Views.swift), the same on the iPhone: what the
+    /// session waits for, how far past the estimate, the job in background, how long it has been
+    /// still, when it ended.
+    static func note(_ item: TaskItem, now: Double, hidePrompts: Bool) -> String? {
+        switch item.state {
+        case .waiting:
+            return item.waitingText(hidePrompts: hidePrompts)
+        case .running:
+            return item.overrunText(at: now)
+        case .background:
+            if let over = item.overrunText(at: now) { return over }
+            let jobs = item.data.bgJobs ?? []
+            guard !hidePrompts, let first = jobs.first, !first.isEmpty else { return "job in background" }
+            return jobs.count == 1 ? first : "\(jobs.count) job: \(first)…"
+        case .stale:
+            return "fermo da \(clock(item.quiet ?? 0))"
+        case .done:
+            let end = Date(timeIntervalSince1970: item.data.endTs ?? item.data.startTs)
+            let at = "alle " + end.formatted(date: .omitted, time: .shortened)
+            return item.overrunText(at: now, short: true).map { "\($0), \(at)" } ?? at
+        }
     }
 
     // MARK: - same network
@@ -280,13 +307,13 @@ struct PhoneStatus: Encodable {
     var v = 1
     var mac: String
     var now: Double
-    var running: Int
+    var running: Int     // running and in background
     var waiting: Int
     var done: Int        // finished in the last hour, as in the menu bar
-    var longest: PhoneTask?
     var tasks: [PhoneTask]
-    var game: PhoneGame? = nil  // the gems (Gems.swift)
-    var insights: PhoneInsights? = nil  // the week's analysis (Insights.swift)
+    var themes: [String]? = nil              // the widget styles won so far (WidgetTheme)
+    var themeHints: [String: String]? = nil  // how to win the others
+    var theme: String? = nil                 // the style picked on the Mac (PhoneTheme), "auto" until one won is picked
 }
 
 struct PhoneTask: Encodable {
@@ -300,9 +327,12 @@ struct PhoneTask: Encodable {
     var high: Double?
     var pace: String     // green, yellow, red, grey, neutral
     var over: String?    // "+10 min (×6)" once past the estimate
-    var overText: String? // the same in words: "+10 min oltre la stima (×6)"
-    var end: Double?     // when a finished task ended (Unix seconds)
-    var waiting: String? // what the session waits for
+    var note: String?    // the words under the row on the Mac: "piano da approvare", "alle 16:20"…
+}
+
+struct PhoneStyles {
+    var themes: [String]
+    var hints: [String: String]
 }
 
 extension Pace {

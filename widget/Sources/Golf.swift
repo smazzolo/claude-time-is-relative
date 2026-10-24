@@ -18,33 +18,12 @@ struct GolfBall: Equatable {
 
 enum Golf {
     static let radius: CGFloat = 6
-    static let holeRadius: CGFloat = 14
-    /// Share of the speed kept at each bounce, and after one second of rolling.
-    static let restitution: CGFloat = 0.8
-    static let friction: CGFloat = 0.55
-    /// Launch speed per point of pull, and the most it can be.
-    static let pullPower: CGFloat = 7
-    static let maxSpeed: CGFloat = 1500
+    // The hole, the bounce, the friction and the launch are the course's and the club's: GolfRules.
 
-    /// One step of the ball: moves, bounces off the edges of the list, slows down. True when it
-    /// went over the hole on the way.
+    /// One step of the ball on the lawn: moves, bounces off the edges of the list, slows down. True
+    /// when it went over the hole on the way. The courses' own step is in GolfRules.swift.
     static func advance(_ ball: inout GolfBall, dt: CGFloat, size: CGSize, hole: CGPoint) -> Bool {
-        let from = ball.position
-        var p = CGPoint(x: from.x + ball.velocity.dx * dt, y: from.y + ball.velocity.dy * dt)
-        var v = ball.velocity
-        let r = radius
-        let maxX = max(r, size.width - r), maxY = max(r, size.height - r)
-        if p.x < r { p.x = min(maxX, 2 * r - p.x); v.dx = -v.dx * restitution; ball.cushions += 1 }
-        if p.x > maxX { p.x = max(r, 2 * maxX - p.x); v.dx = -v.dx * restitution; ball.cushions += 1 }
-        if p.y < r { p.y = min(maxY, 2 * r - p.y); v.dy = -v.dy * restitution; ball.cushions += 1 }
-        if p.y > maxY { p.y = max(r, 2 * maxY - p.y); v.dy = -v.dy * restitution; ball.cushions += 1 }
-        let keep = pow(friction, dt)
-        v = CGVector(dx: v.dx * keep, dy: v.dy * keep)
-        if hypot(v.dx, v.dy) < 12 { v = .zero }
-        ball.position = p
-        ball.velocity = v
-        if !ball.leftHole && hypot(p.x - hole.x, p.y - hole.y) > 28 { ball.leftHole = true }
-        return ball.leftHole && distance(from: hole, toSegment: from, p) < holeRadius
+        advance(&ball, dt: dt, size: size, holes: [hole], rules: GolfRules()) != nil
     }
 
     /// Distance from point p to the segment a-b.
@@ -209,6 +188,13 @@ final class GolfGame: ObservableObject {
     @Published private(set) var dinoAt: Double?
     /// Record, streak and challenge, shown while playing (read when a game starts and ends).
     @Published private(set) var board = GolfBoard()
+    /// The course and the club of this game (GolfRules.swift), read when it starts. A click on the
+    /// course's name picks the one of the next game.
+    @Published private(set) var rules = GolfRules()
+    @Published private(set) var nextField: CampoMinigolf?
+    /// Where the ball can drop: the billiards' six pockets (at the list's edges, as it is now), or
+    /// the hole where the dot was.
+    var targets: [CGPoint] { rules.pockets ? rules.pocketCenters(size) : hole.map { [$0] } ?? [] }
     var size: CGSize = .zero
     private var gameStart: Double?
     private var totalCushions = 0
@@ -228,6 +214,8 @@ final class GolfGame: ObservableObject {
             totalCushions = 0
             nearMisses = 0
             board = GolfBoard(GolfStats.load())
+            rules = GolfRules.current()
+            nextField = nil
         }
         guard let b = ball, b.velocity == .zero, sunkAt == nil else { return }
         giveUp?.cancel()
@@ -238,13 +226,13 @@ final class GolfGame: ObservableObject {
     func release() {
         guard var b = ball, let a = aim else { return }
         aim = nil
-        var v = CGVector(dx: (a.from.x - a.to.x) * Golf.pullPower, dy: (a.from.y - a.to.y) * Golf.pullPower)
+        var v = CGVector(dx: (a.from.x - a.to.x) * rules.pullPower, dy: (a.from.y - a.to.y) * rules.pullPower)
         let speed = hypot(v.dx, v.dy)
         guard speed > 40 else {
             if shots == 0 { reset() } // a press without a pull: the dot goes back in its place
             return
         }
-        if speed > Golf.maxSpeed { v = CGVector(dx: v.dx / speed * Golf.maxSpeed, dy: v.dy / speed * Golf.maxSpeed) }
+        if speed > rules.maxSpeed { v = CGVector(dx: v.dx / speed * rules.maxSpeed, dy: v.dy / speed * rules.maxSpeed) }
         b.velocity = v
         b.cushions = 0
         ball = b
@@ -262,10 +250,11 @@ final class GolfGame: ObservableObject {
         let now = CACurrentMediaTime()
         let dt = CGFloat(min(0.05, now - lastTick))
         lastTick = now
-        guard var b = ball, let hole, size.width > 0 else { return stop() }
+        guard var b = ball, hole != nil, size.width > 0 else { return stop() }
         let from = b.position
-        if Golf.advance(&b, dt: dt, size: size, hole: hole) {
-            b.position = hole
+        let targets = self.targets
+        if let sunk = Golf.advance(&b, dt: dt, size: size, holes: targets, rules: rules) {
+            b.position = sunk
             b.velocity = .zero
             ball = b
             stop()
@@ -282,7 +271,8 @@ final class GolfGame: ObservableObject {
         }
         ball = b
         // A pass close to the hole that did not drop: once a shot.
-        if b.leftHole, !nearMissThisShot, Golf.distance(from: hole, toSegment: from, b.position) < Golf.holeRadius * 2.2 {
+        if b.leftHole, !nearMissThisShot,
+           targets.contains(where: { Golf.distance(from: $0, toSegment: from, b.position) < rules.holeRadius * 2.2 }) {
             nearMissThisShot = true
             nearMisses += 1
             let at = Date().timeIntervalSince1970
@@ -332,6 +322,12 @@ final class GolfGame: ObservableObject {
             }
         }
         return r
+    }
+
+    /// A click on the course's name while playing: the next open course, from the next game.
+    func switchField() {
+        let next = GolfRules.choose(after: nextField ?? rules.field)
+        nextField = next == rules.field ? nil : next
     }
 
     func reset() {
@@ -385,15 +381,16 @@ struct GolfLayer: View {
     @ObservedObject var game: GolfGame
     /// The pointer on the record, streak and challenge line: shown in full only then.
     @State private var boardHover = false
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .topLeading) {
-                Canvas { ctx, _ in draw(&ctx) }
+                Canvas { ctx, size in draw(&ctx, size: size) }
                     .allowsHitTesting(false)
                 if let ball = game.ball, game.sunkAt == nil {
                     Circle()
-                        .fill(RadialGradient(colors: [Color(red: 0.55, green: 0.95, blue: 0.7), Pace.green.color],
+                        .fill(RadialGradient(colors: game.rules.ball(CampoStyle(scheme)),
                                              center: UnitPoint(x: 0.35, y: 0.3), startRadius: 0, endRadius: Golf.radius * 1.4))
                         .frame(width: Golf.radius * 2, height: Golf.radius * 2)
                         .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
@@ -441,6 +438,13 @@ struct GolfLayer: View {
     /// background only with the pointer on it.
     private var boardView: some View {
         HStack(spacing: 10) {
+            // The course and the club: a click picks the course of the next game.
+            Button { game.switchField() } label: {
+                Text(game.nextField.map { "\(game.rules.label) → \(GolfRules.short($0))" } ?? game.rules.label)
+                    .underline(true, color: Color.secondary.opacity(0.4)).lineLimit(1).fixedSize()
+            }
+            .buttonStyle(.plain)
+            .help("Il campo della prossima partita: un clic per cambiarlo, tra quelli aperti dalle buche fatte")
             Text("🏆 \(game.board.record) sponde")
             Text("🔥 \(game.board.streak) di fila")
             Text(game.board.challengeDone ? "📅 sfida vinta" : "📅 \(game.board.challenge)")
@@ -453,12 +457,21 @@ struct GolfLayer: View {
         .background(Capsule().fill(Color(nsColor: .windowBackgroundColor).opacity(boardHover ? 0.88 : 0)))
     }
 
-    private func draw(_ ctx: inout GraphicsContext) {
-        if let hole = game.hole {
-            ctx.fill(Path(ellipseIn: CGRect(x: hole.x - Golf.holeRadius, y: hole.y - Golf.holeRadius * 0.6,
-                                            width: Golf.holeRadius * 2, height: Golf.holeRadius * 1.2)),
-                     with: .color(.black.opacity(0.55)))
-            ctx.draw(Text("⛳").font(.system(size: 15)), at: CGPoint(x: hole.x + 6, y: hole.y - 13))
+    private func draw(_ ctx: inout GraphicsContext, size: CGSize) {
+        let rules = game.rules
+        if game.hole != nil, let ground = rules.ground(CampoStyle(scheme)) {
+            ctx.fill(Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 8), with: .color(ground))
+        }
+        for hole in game.targets {
+            let r = rules.holeRadius
+            let cup = Path(ellipseIn: CGRect(x: hole.x - r, y: hole.y - r * (rules.pockets ? 1 : 0.6), width: r * 2,
+                                             height: r * (rules.pockets ? 2 : 1.2)))
+            ctx.fill(cup, with: .color(.black.opacity(0.55)))
+            if rules.pockets {
+                ctx.stroke(cup, with: .color(.secondary.opacity(0.5)), lineWidth: 1) // seen on the dark felt too
+            } else {
+                ctx.draw(Text("⛳").font(.system(size: 15)), at: CGPoint(x: hole.x + 6, y: hole.y - 13))
+            }
         }
         guard let aim = game.aim else { return }
         // The band, from the ball to the pointer, and where the shot goes.
@@ -467,7 +480,7 @@ struct GolfLayer: View {
         band.addLine(to: aim.to)
         ctx.stroke(band, with: .color(.secondary.opacity(0.8)), style: StrokeStyle(lineWidth: 2, lineCap: .round))
         let dx = aim.from.x - aim.to.x, dy = aim.from.y - aim.to.y
-        let power = min(1, hypot(dx, dy) * Golf.pullPower / Golf.maxSpeed)
+        let power = min(1, hypot(dx, dy) * rules.pullPower / rules.maxSpeed)
         var shot = Path()
         shot.move(to: aim.from)
         shot.addLine(to: CGPoint(x: aim.from.x + dx * 1.2, y: aim.from.y + dy * 1.2))

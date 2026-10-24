@@ -2,10 +2,10 @@
 // These must be at the very top of the file. Do not edit.
 // icon-color: deep-purple; icon-glyph: stopwatch;
 
-// TaskETA sull'iPhone: i task di Claude Code del Mac, letti dal Mac stesso sulla stessa Wi-Fi
-// (TaskETA.app > Impostazioni > iPhone). Fuori da quella rete il Mac non si raggiunge e il widget
-// mostra gli ultimi dati in grigio. Un solo script per tutte le misure: Home piccolo, medio e
-// grande; blocco schermo rotondo, rettangolare e in riga sopra l'ora.
+// TaskETA sull'iPhone: le sessioni di Claude Code del Mac, come nel pannello del Mac, lette dal
+// Mac stesso sulla stessa Wi-Fi (TaskETA.app > Impostazioni > iPhone). Fuori da quella rete il Mac
+// non si raggiunge e il widget mostra gli ultimi dati in grigio. Un solo script per tutte le
+// misure: Home piccolo, medio e grande; blocco schermo rotondo, rettangolare e in riga sopra l'ora.
 // TaskETA.app scrive qui sotto l'indirizzo e il codice del tuo Mac: non serve toccare altro.
 
 const MAC = "__TASKETA_URL__"       // the Mac's name on the network: follows it when its IP changes
@@ -14,7 +14,7 @@ const TOKEN = "__TASKETA_TOKEN__"
 // The widget gets little time to run: past this the Mac counts as away and the last data shows.
 const WAIT_MS = 4000
 
-// The Mac app's light look: white glass, dark text, the bars' colours light to deep per pace.
+// The Mac app's bars, light to deep per pace.
 const PACE = {
   green: ["#5EE0C4", "#2EBF70"],
   yellow: ["#FFD66B", "#FF9E1C"],
@@ -24,22 +24,22 @@ const PACE = {
 }
 // The pace as text: yellow is too light to read on white.
 const PACE_TEXT = { green: "#28A745", yellow: "#F28C0D", red: "#F0386B", grey: "#8E8E93", neutral: "#007AFF" }
-// Light or dark like the iPhone: every text colour has its dark twin. Drawn parts (bars, gems)
-// use a grey that reads on white and on black.
+// Light or dark like the iPhone: every text colour has its dark twin. The bars use colours that
+// read on white and on black.
 const DARK = {
   "#1D1D1F": "#F5F5F7", "#86868B": "#98989D", "#AEAEB2": "#636366", "#28A745": "#32D74B", "#F28C0D": "#FFB340",
   "#F0386B": "#FF6B81", "#8E8E93": "#98989D", "#007AFF": "#64A0FF", "#FF9500": "#FF9F0A", "#34C759": "#30D158",
-  "#2A8FC0": "#8FD9F5", "#2E54D4": "#8AB5FF", "#1C8F52": "#5EE0C4",
 }
 
-// The styles: light or dark like the iPhone by default, and three more won with the gems on the
-// Mac (Gems.swift, WidgetTheme), taken by writing their name in the widget's Parameter field.
+// The styles: light or dark like the iPhone by default, and three more won with the estimates on
+// the Mac (Gems.swift, WidgetTheme). The Mac sends the one picked there with «Usa sull'iPhone» as
+// "theme"; a name written in the widget's Parameter field wins over it.
 const THEMES = {
   auto: { name: "Chiaro o scuro, come l'iPhone", mode: "auto" },
   fairway: { name: "Fairway", mode: "dark", bg: ["#1A5E41", "#0F3D2C", "#092A1E"],
     text: ["#F3F7EF", "#A9C7B5", "#6E9583"], running: "#FFD66B" },
   notte: { name: "Golf di notte", mode: "dark", bg: ["#18204A", "#0B1026", "#04060E"],
-    text: ["#EAF0FF", "#8C96BF", "#545D8C"], running: "#7CF7D4", glow: true },
+    text: ["#EAF0FF", "#8C96BF", "#545D8C"], running: "#7CF7D4" },
   oro: { name: "Trofeo", mode: "light", bg: ["#FFF7D6", "#F4DD8F", "#DDB24C"],
     text: ["#3A2A05", "#77591A", "#A0823C"], running: "#1C8F52" },
 }
@@ -54,12 +54,14 @@ const tint = (hex, alpha = 1) => THEME.mode === "dark" ? new Color(DARK[hex] || 
   : Color.dynamic(new Color(hex, alpha), new Color(DARK[hex] || hex, alpha))
 let PRIMARY, SECONDARY, TERTIARY
 
-function applyTheme(param, game) {
-  const id = THEME_WORDS[String(param || "").trim().toLowerCase()]
-  const won = (game && game.themes) || []
+// The styles won so far come with the data (an older Mac app sent them inside "game").
+function applyTheme(param, d) {
+  const word = String(param || "").trim() || String((d && d.theme) || "")
+  const id = THEME_WORDS[word.toLowerCase()]
+  const won = (d && (d.themes || (d.game && d.game.themes))) || []
+  const hints = (d && (d.themeHints || (d.game && d.game.themeHints))) || {}
   THEME = id && won.includes(id) ? THEMES[id] : THEMES.auto
-  lockedNote = id && !won.includes(id)
-    ? "🔒 " + THEMES[id].name + ": " + ((game && game.themeHints && game.themeHints[id]) || "ancora da vincere") : null
+  lockedNote = id && !won.includes(id) ? "🔒 " + THEMES[id].name + ": " + (hints[id] || "ancora da vincere") : null
   if (THEME.text) [PRIMARY, SECONDARY, TERTIARY] = THEME.text.map((hex) => new Color(hex))
   else [PRIMARY, SECONDARY, TERTIARY] = [tint("#1D1D1F"), tint("#86868B"), tint("#AEAEB2")]
 }
@@ -120,7 +122,12 @@ async function load() {
     detail = (e && e.message) || String(e)
     if (detail.includes("codice")) problem = "Codice cambiato: rimetti lo script"
   }
-  const old = fm.fileExists(cache) ? JSON.parse(fm.readString(cache)) : null
+  let old = null
+  try {
+    old = fm.fileExists(cache) ? JSON.parse(fm.readString(cache)) : null
+  } catch (e) {
+    old = null
+  }
   return { data: old, online: false, problem, detail }
 }
 
@@ -131,6 +138,13 @@ function clock(seconds) {
   if (s < 60) return s + "s"
   return Math.floor(s / 60) + "m" + String(s % 60).padStart(2, "0") + "s"
 }
+// A time that does not tick, in the ticking one's look: "4:12", "1:04:12".
+function bigClock(seconds) {
+  const s = Math.max(0, Math.round(seconds))
+  const mm = String(Math.floor((s % 3600) / 60))
+  const ss = String(s % 60).padStart(2, "0")
+  return s >= 3600 ? Math.floor(s / 3600) + ":" + mm.padStart(2, "0") + ":" + ss : mm + ":" + ss
+}
 const approx = (seconds) => "~" + Math.max(1, Math.round(seconds / 60)) + " min"
 function minuteRange(low, high) {
   const lo = Math.max(1, Math.floor(low / 60))
@@ -139,6 +153,8 @@ function minuteRange(low, high) {
 }
 const live = (t) => t.state === "running" || t.state === "background"
 const over = (t) => !!t.over
+// A long title cut before the row does it, so the state on its right always shows whole.
+const cut = (s, n) => String(s || "").length > n ? String(s).slice(0, n - 1).trimEnd() + "…" : String(s || "")
 
 function hhmm(ms) {
   const df = new DateFormatter()
@@ -147,47 +163,79 @@ function hhmm(ms) {
   return df.string(new Date(ms))
 }
 
-// The bar's right side: "stima ~2 min (1-3 min)" while within the estimate, "stima ~2 min" after.
+// The bar's right side, as on the Mac: "stima ~2 min (1-3 min)" within the estimate, "stima
+// ~2 min" after it; just "~2 min" where room is short.
 function estimateText(t, short) {
   if (!t.estimate) return short ? "" : "senza stima"
   const est = approx(t.estimate)
   if (short) return est
-  if (t.state !== "done" && !over(t) && t.low != null && t.high > t.low) {
-    return "stima " + est + " (" + minuteRange(t.low, t.high) + ")"
-  }
+  if (t.state !== "done" && !over(t) && t.low != null && t.high > t.low) return "stima " + est + " (" + minuteRange(t.low, t.high) + ")"
   return "stima " + est
 }
 
-// The note under the bar, as on the Mac.
+// The words under the row: the Mac sends them; an older Mac app sent the pieces.
 function noteOf(t) {
+  if (t.note !== undefined) return t.note
   switch (t.state) {
     case "waiting": return t.waiting
     case "running": return t.overText
     case "background": return t.overText || "job in background"
     case "stale": return "fermo"
-    case "done": {
-      const at = t.end ? "alle " + hhmm(t.end * 1000) : null
-      return [t.over, at].filter(Boolean).join(", ") || null
-    }
+    case "done": return [t.over, t.end ? "alle " + hhmm(t.end * 1000) : null].filter(Boolean).join(", ") || null
   }
   return null
 }
 
-const BADGE = {
-  running: ["circle.fill", "in corso", GREEN],
-  waiting: ["hand.raised.fill", "ti aspetta", ORANGE],
-  background: ["hourglass", "in background", "#8E8E93"],
-  stale: ["pause.circle", "fermo", "#8E8E93"],
-  done: ["checkmark", "fatto", "#8E8E93"],
+// The most urgent session first: the one that waits for you, then the ones past their estimate
+// (red before yellow), then what runs, what is still, what is done. Same rank, the Mac's order.
+const RANK = { waiting: 0, running: 3, background: 4, stale: 5, done: 6 }
+const rank = (t) => live(t) && over(t) ? (t.pace === "red" ? 1 : 2) : RANK[t.state] != null ? RANK[t.state] : 6
+function urgent(d) {
+  return (d.tasks || []).map((t, i) => [t, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map((x) => x[0])
 }
 
-// The header's counts: "1 ti aspetta  4 in corso", or what finished when nothing runs.
-function countParts(d) {
+// "Altre 3: 1 in corso, 2 fatti": what the sessions left out of the widget are doing.
+function restText(rest, count = true) {
+  const n = (states) => rest.filter((t) => states.includes(t.state)).length
   const parts = []
-  if (d.waiting) parts.push([d.waiting + " ti aspetta", ORANGE])
-  if (d.running || !d.done) parts.push([d.running + " in corso", null])
-  else parts.push([d.done === 1 ? "1 fatto" : d.done + " fatti", null])
-  return parts
+  if (n(["waiting"])) parts.push(n(["waiting"]) + " ti aspetta")
+  if (n(["running", "background"])) parts.push(n(["running", "background"]) + " in corso")
+  if (n(["stale"])) parts.push(n(["stale"]) + (n(["stale"]) === 1 ? " fermo" : " fermi"))
+  if (n(["done"])) parts.push(n(["done"]) + (n(["done"]) === 1 ? " fatto" : " fatti"))
+  return (count ? "Altre " + rest.length : "Le altre") + ": " + parts.join(", ")
+}
+
+// How many rows fit in `room` points: each row's height, the gap between rows, and the line for
+// the others when some stay out. The heights are the rows' on the iPhone (text lines included).
+function fitting(list, room, height, gap, footer) {
+  let used = 0, n = 0
+  for (const t of list) {
+    const need = height(t) + (n ? gap : 0)
+    const more = n + 1 < list.length ? footer : 0
+    if (n && used + need + more > room) break
+    used += need
+    n++
+  }
+  return n
+}
+
+// The widget's content width on this iPhone, from Apple's widget sizes by screen, so the bars
+// reach the edge: 300 (128 on the small) when unsure, since a bar wider than the widget would
+// push the layout out.
+function contentWidth(family, padding) {
+  let size = null
+  try {
+    if (!Device.isPad()) {
+      const s = Device.screenSize()
+      const w = Math.min(s.width, s.height), h = Math.max(s.width, s.height)
+      size = w > 480 ? null : w >= 428 ? [170, 364] : w >= 414 ? (h >= 890 ? [169, 360] : [159, 348])
+        : w >= 390 ? [158, 338] : w >= 375 ? (h >= 800 ? [155, 329] : [148, 321]) : w >= 320 ? [141, 292] : null
+    }
+  } catch (e) {
+    size = null
+  }
+  if (!size) return family === "small" ? 128 : 300
+  return (family === "small" ? size[0] : size[1]) - padding
 }
 
 // ---- drawing
@@ -210,7 +258,7 @@ function canvas(width, height) {
 
 // The Mac's bar: grey track, the likely range a shade darker, the elapsed time filled light to
 // deep in the pace's colours, stripes past the estimate, light from above, notches at the
-// estimate. The capsule comes from the stack's rounded corners.
+// estimate. The capsule comes from the rounded corners of what holds it.
 function barImage(t, width, height, mono) {
   const scale = Math.max(t.elapsed * 1.05, (t.high || 0) * 1.15, (t.estimate || 0) * 1.3, 30)
   const x = (s) => Math.min(width, (Math.max(0, s) / scale) * width)
@@ -223,10 +271,10 @@ function barImage(t, width, height, mono) {
     ctx.fillRect(new Rect(x(t.low), 0, Math.max(3, x(t.high) - x(t.low)), height))
   }
   const [a, b] = mono ? ["#FFFFFF", "#FFFFFF"] : PACE[t.pace] || PACE.neutral
-  const steps = Math.max(1, Math.ceil(fill / 6))
+  // The gradient in bands of 8 points: smooth enough, and few shapes to draw.
+  const steps = Math.max(1, Math.ceil(fill / 8))
   for (let i = 0; i < steps; i++) {
-    const color = new Color(mix(a, b, steps === 1 ? 1 : i / (steps - 1)), mono ? 0.45 : 1)
-    ctx.setFillColor(color)
+    ctx.setFillColor(new Color(mix(a, b, steps === 1 ? 1 : i / (steps - 1)), mono ? 0.45 : 1))
     ctx.fillRect(new Rect((fill / steps) * i, 0, fill / steps + 0.6, height))
   }
   const est = t.estimate ? x(t.estimate) : null
@@ -246,16 +294,18 @@ function barImage(t, width, height, mono) {
     ctx.strokePath()
   }
   if (!mono) {
-    for (let i = 0; i < 4; i++) {
-      ctx.setFillColor(dim(0.32 * (1 - i / 4)))
-      ctx.fillRect(new Rect(0, (height / 8) * i, fill, height / 8))
-    }
+    // Light from above, in two bands.
+    ctx.setFillColor(dim(0.28))
+    ctx.fillRect(new Rect(0, 0, fill, height / 6))
+    ctx.setFillColor(dim(0.12))
+    ctx.fillRect(new Rect(0, height / 6, fill, height / 6))
   }
   if (est != null) {
     const notch = Math.max(3, height * 0.2)
+    const nx = Math.min(width - 1.5, Math.max(0, est - 0.75))
     ctx.setFillColor(mono ? dim(0.9) : new Color(GREY, 0.95))
-    ctx.fillRect(new Rect(Math.min(width - 1.5, Math.max(0, est - 0.75)), 0, 1.5, notch))
-    ctx.fillRect(new Rect(Math.min(width - 1.5, Math.max(0, est - 0.75)), height - notch, 1.5, notch))
+    ctx.fillRect(new Rect(nx, 0, 1.5, notch))
+    ctx.fillRect(new Rect(nx, height - notch, 1.5, notch))
   }
   return { image: ctx.getImage(), fill }
 }
@@ -271,9 +321,9 @@ function ring(frac, size, line) {
   ctx.setStrokeColor(dim(0.25))
   ctx.setLineWidth(line)
   ctx.strokePath()
-  const f = Math.min(Math.max(frac, 0), 1)
+  const f = Math.min(Math.max(frac || 0, 0), 1)
   if (f > 0) {
-    const n = Math.max(2, Math.ceil(90 * f))
+    const n = Math.max(2, Math.ceil(60 * f))
     const points = []
     for (let i = 0; i <= n; i++) {
       const angle = -Math.PI / 2 + 2 * Math.PI * f * (i / n)
@@ -304,13 +354,22 @@ const FONTS = {
 }
 
 function text(stack, s, size, o = {}) {
-  const t = stack.addText(s)
+  const t = stack.addText(String(s))
   t.font = FONTS[o.weight || "medium"](size)
   t.textColor = o.color || PRIMARY
   if (o.alpha != null) t.textOpacity = o.alpha
   t.lineLimit = o.lines || 1
   t.minimumScaleFactor = o.scale || 0.8
   return t
+}
+
+// A horizontal row, its content vertically centred.
+function hrow(parent, spacing = 0) {
+  const r = parent.addStack()
+  r.layoutHorizontally()
+  r.centerAlignContent()
+  r.spacing = spacing
+  return r
 }
 
 function symbol(stack, name, size, color) {
@@ -322,22 +381,28 @@ function symbol(stack, name, size, color) {
   return img
 }
 
-// The state on the right of the title: "● in corso", "✋ ti aspetta", "fatto"…
+const BADGE = {
+  running: ["circle.fill", "in corso", GREEN],
+  waiting: ["hand.raised.fill", "ti aspetta", ORANGE],
+  background: ["hourglass", "in background", GREY],
+  stale: ["pause.circle", "fermo", GREY],
+  done: ["checkmark", "fatto", GREY],
+}
+
+// The state on the right of the title: "● in corso", "✋ ti aspetta"…
 function badge(stack, t, size) {
   const [name, label, own] = BADGE[t.state] || BADGE.running
   const color = t.state === "running" && THEME.running ? THEME.running : own
-  const b = stack.addStack()
-  b.layoutHorizontally()
-  b.centerAlignContent()
-  b.spacing = 3
+  const b = hrow(stack, 3)
   symbol(b, name, size - 2, color)
   text(b, label, size, { weight: "semibold", color: tint(color) })
 }
 
 // The bar with its times inside: the elapsed time on the left (ticking by itself while the task
-// runs), the estimate on the right, each dark over the track and light over the fill.
+// runs and the Mac answers), the estimate on the right, each dark over the track and light over
+// the fill.
 function bar(parent, t, d, online, width, height, o = {}) {
-  const { image, fill } = barImage(t, width, height, o.mono)
+  const { image, fill } = barImage(t, width, height, false)
   const s = parent.addStack()
   s.size = new Size(width, height)
   s.backgroundImage = image
@@ -345,10 +410,9 @@ function bar(parent, t, d, online, width, height, o = {}) {
   s.layoutHorizontally()
   s.centerAlignContent()
   s.setPadding(0, 8, 0, 8)
-  const size = Math.min(12, height * 0.62)
-  const onFill = (x) => fill >= x
+  const size = Math.min(12, Math.max(9.5, height * 0.68))
   const lightInk = t.pace === "yellow" ? ink(0.78) : WHITE
-  const color = (x) => (o.mono ? WHITE : onFill(x) ? lightInk : PRIMARY)
+  const color = (x) => (fill >= x ? lightInk : PRIMARY)
   if (online && live(t)) {
     const date = s.addDate(new Date(d.at - t.elapsed * 1000))
     date.applyTimerStyle()
@@ -364,34 +428,32 @@ function bar(parent, t, d, online, width, height, o = {}) {
   if (right) text(s, right, size, { weight: "medium", color: color(width - right.length * 6 - 10) })
 }
 
-// One task as a row of the Mac's list: title and state, the bar, folder and model with the note.
-function row(parent, t, d, online, width, o = {}) {
-  const card = parent.addStack()
-  card.layoutVertically()
-  card.spacing = 4
-  let inner = width
-  if (t.state === "waiting") {
-    card.backgroundColor = new Color(ORANGE, 0.1)
-    card.borderColor = new Color(ORANGE, 0.35)
-    card.borderWidth = 1
-    card.cornerRadius = 12
-    card.setPadding(6, 8, 6, 8)
-    inner = width - 16
-  }
-  const top = card.addStack()
-  top.layoutHorizontally()
-  top.centerAlignContent()
-  text(top, t.name, o.title || 13, { weight: "title", alpha: t.state === "done" || t.state === "stale" ? 0.8 : 1 })
+// The orange card of the session that waits for you; the width left inside it.
+function card(parent, t, width, pad) {
+  const c = parent.addStack()
+  c.layoutVertically()
+  c.spacing = 2
+  if (t.state !== "waiting") return [c, width]
+  c.backgroundColor = new Color(ORANGE, 0.1)
+  c.borderColor = new Color(ORANGE, 0.35)
+  c.borderWidth = 1
+  c.cornerRadius = pad + 4
+  c.setPadding(pad - 3, pad, pad - 2, pad)
+  return [c, width - 2 * pad]
+}
+
+// A session as a row of the Mac's panel: title and state, the bar with the times inside, folder
+// and model with the note. The one that waits for you on an orange card.
+function row(parent, t, d, online, width) {
+  const [c, inner] = card(parent, t, width, 8)
+  const top = hrow(c)
+  text(top, cut(t.name, t.state === "waiting" ? 32 : 38), 12.5, { weight: "title", alpha: t.state === "done" || t.state === "stale" ? 0.8 : 1 })
   top.addSpacer(6)
-  badge(top, t, 11)
-  bar(card, t, d, online, inner, o.barHeight || 16)
-  if (o.footer === false) return
-  const foot = card.addStack()
-  foot.layoutHorizontally()
-  foot.centerAlignContent()
-  foot.spacing = 5
-  text(foot, t.folder, 10.5, { color: SECONDARY })
-  if (o.model !== false && t.model) text(foot, t.model, 10.5, { color: TERTIARY })
+  badge(top, t, 10.5)
+  bar(c, t, d, online, inner, 14)
+  const foot = hrow(c, 5)
+  text(foot, t.folder, 10, { color: SECONDARY })
+  if (t.model) text(foot, t.model, 10, { color: TERTIARY })
   foot.addSpacer()
   const note = noteOf(t)
   if (!note) return
@@ -400,10 +462,61 @@ function row(parent, t, d, online, width, o = {}) {
   const pill = foot.addStack()
   if (flagged) {
     pill.backgroundColor = tint(color, 0.14)
-    pill.cornerRadius = 7
-    pill.setPadding(1, 6, 1, 6)
+    pill.cornerRadius = 6
+    pill.setPadding(0, 5, 0, 5)
   }
-  text(pill, note, 10.5, { weight: flagged || t.state === "waiting" ? "semibold" : "regular", color: tint(color) })
+  text(pill, note, 10, { weight: flagged || t.state === "waiting" ? "semibold" : "regular", color: tint(color) })
+}
+
+// A session in two lines for the medium: the title with what matters on its right (what it
+// waits for, how far past the estimate, else the state), then the bar.
+function compactRow(parent, t, d, online, width) {
+  const [c, inner] = card(parent, t, width, 7)
+  const top = hrow(c)
+  text(top, cut(t.name, t.state === "waiting" ? 28 : 36), 12.5, { weight: "title", alpha: t.state === "done" || t.state === "stale" ? 0.8 : 1 })
+  top.addSpacer(6)
+  if (t.state === "waiting") {
+    const r = hrow(top, 3)
+    symbol(r, "hand.raised.fill", 9, ORANGE)
+    text(r, noteOf(t) || "ti aspetta", 10.5, { weight: "semibold", color: tint(ORANGE) })
+  } else if (live(t) && over(t)) {
+    text(top, t.over, 10.5, { weight: "semibold", color: tint(PACE_TEXT[t.pace] || PACE_TEXT.neutral) })
+  } else {
+    badge(top, t, 10.5)
+  }
+  bar(c, t, d, online, inner, 15)
+}
+
+// "⏱ Claude Code" on the left, the counts on the right, as at the top of the Mac's list.
+function header(w, d, online, problem) {
+  const h = hrow(w, 5)
+  symbol(h, "timer", 12, "#86868B")
+  text(h, "Claude Code", 12.5, { weight: "semibold", color: SECONDARY })
+  h.addSpacer()
+  if (!d) return text(h, problem, 11, { color: SECONDARY })
+  if (!online) return text(h, "fuori rete dalle " + hhmm(d.at), 11, { weight: "semibold", color: SECONDARY })
+  const parts = []
+  if (d.waiting) parts.push([d.waiting + " ti aspetta", tint(ORANGE)])
+  if (d.running || !d.done) parts.push([d.running + " in corso", SECONDARY])
+  if (d.done) parts.push([d.done === 1 ? "1 fatto" : d.done + " fatti", SECONDARY])
+  parts.forEach(([label, color], i) => text(h, label + (i < parts.length - 1 ? "," : ""), 11.5, { weight: "semibold", color }))
+}
+
+function empty(w, size) {
+  w.addSpacer()
+  text(w, "Nessuna sessione nell'ultima ora: appena Claude lavora sul Mac, compare qui.", size, { color: TERTIARY, lines: 3 })
+  w.addSpacer()
+}
+
+// Nothing to show yet: what is wrong, and how to put it right.
+function noData(w, problem) {
+  const code = String(problem || "").startsWith("Codice")
+  text(w, "TaskETA", 13, { weight: "semibold", color: SECONDARY })
+  w.addSpacer(4)
+  text(w, problem || "Mac fuori rete", 13, { weight: "semibold", lines: 3 })
+  w.addSpacer()
+  text(w, code ? "TaskETA sul Mac rimette lo script in iCloud Drive da solo, entro un minuto."
+    : "Il Mac risponde sulla stessa Wi-Fi, con TaskETA > Impostazioni > iPhone acceso.", 10.5, { color: TERTIARY, lines: 3 })
 }
 
 function background(w, online) {
@@ -425,361 +538,108 @@ function background(w, online) {
   w.backgroundGradient = g
 }
 
-// "⏱ Task di Claude Code" on the left, the counts on the right, as at the top of the Mac's list.
-function header(w, d, online, problem, o = {}) {
-  const h = w.addStack()
-  h.layoutHorizontally()
-  h.centerAlignContent()
-  h.spacing = 5
-  symbol(h, "timer", 13, "#86868B")
-  if (!o.short) text(h, "Task di Claude Code", 13, { weight: "semibold", color: SECONDARY })
-  h.addSpacer()
-  if (!d) return text(h, problem, 11, { color: SECONDARY })
-  if (!online) return text(h, "fuori rete dalle " + hhmm(d.at), 11, { weight: "semibold", color: SECONDARY })
-  // The small one has room for the first count only: who waits for you, else what runs.
-  for (const [label, color] of countParts(d).slice(0, o.short ? 1 : 2)) {
-    text(h, label, 12, { weight: "semibold", color: color ? tint(color) : SECONDARY })
-  }
-}
-
-function empty(w) {
-  w.addSpacer()
-  text(w, "Nessun task nell'ultima ora: appena Claude lavora, compare qui.", 12, { color: TERTIARY, lines: 3 })
-  w.addSpacer()
-}
-
-// The task a small widget shows: the one waiting for you, else the longest running, else the last.
-function lead(d) {
-  return d.tasks.find((t) => t.state === "waiting") || d.longest || d.tasks[0]
-}
-
-// ---- gems: the estimates as a round of golf (computed on the Mac, see Gems.swift)
-
-// Light, mid and deep tone of each cut, as in the dashboard.
-const GEM = {
-  diamond: { tones: ["#E3F7FF", "#8FD9F5", "#4FB3E0"], hole: "Hole in one", ink: "#2A8FC0" },
-  sapphire: { tones: ["#8AB5FF", "#4D7DFF", "#2E54D4"], hole: "Birdie", ink: "#2E54D4" },
-  emerald: { tones: ["#5EE0C4", "#2EBF70", "#1C8F52"], hole: "Par", ink: "#1C8F52" },
-  pebble: { tones: ["#DBDBDB", "#C2C2C2", "#A3A3A3"], hole: "Bogey", ink: "#8E8E93" },
-}
-
-function fmt(n) {
-  return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ".")
-}
-
-function poly(ctx, points, color) {
-  const p = new Path()
-  p.addLines(points)
-  p.closeSubpath()
-  ctx.addPath(p)
-  ctx.setFillColor(color)
-  ctx.fillPath()
-}
-
-// A cut gem seen from the side: table, crown and pavilion facets, a glint. Mono (lock screen):
-// the same facets in shades of white. A pebble is a round stone; null, an empty slot.
-function drawGem(ctx, kind, x, y, s, mono) {
-  if (!kind) {
-    ctx.setStrokeColor(mono ? dim(0.35) : new Color(GREY, 0.45))
-    ctx.setLineWidth(1)
-    ctx.strokeEllipse(new Rect(x + s * 0.22, y + s * 0.22, s * 0.56, s * 0.56))
-    return
-  }
-  const g = GEM[kind] || GEM.pebble
-  if (THEME.glow && !mono && kind !== "pebble") {
-    // Golf di notte: each gem glows.
-    for (let i = 3; i >= 1; i--) {
-      ctx.setFillColor(new Color(g.tones[1], 0.07 * (4 - i)))
-      const r = s * (0.32 + 0.12 * i)
-      ctx.fillEllipse(new Rect(x + s / 2 - r, y + s * 0.5 - r, r * 2, r * 2))
-    }
-  }
-  const tone = (i, a = 1) => (mono ? dim([0.95, 0.7, 0.45][i] * a) : new Color(g.tones[i], a))
-  if (kind === "pebble") {
-    ctx.setFillColor(mono ? dim(0.35) : new Color(g.tones[1]))
-    ctx.fillEllipse(new Rect(x + s * 0.12, y + s * 0.32, s * 0.76, s * 0.52))
-    ctx.setFillColor(mono ? dim(0.2) : new Color(g.tones[0]))
-    ctx.fillEllipse(new Rect(x + s * 0.28, y + s * 0.38, s * 0.3, s * 0.14))
-    return
-  }
-  const P = (px, py) => new Point(x + px * s, y + py * s)
-  const c = 0.34
-  poly(ctx, [P(0.26, 0.08), P(0.74, 0.08), P(0.62, c), P(0.38, c)], tone(0))
-  poly(ctx, [P(0.26, 0.08), P(0.38, c), P(0.04, c)], tone(1))
-  poly(ctx, [P(0.74, 0.08), P(0.96, c), P(0.62, c)], tone(1, 0.85))
-  poly(ctx, [P(0.04, c), P(0.38, c), P(0.5, 0.95)], tone(1))
-  poly(ctx, [P(0.38, c), P(0.62, c), P(0.5, 0.95)], tone(0, 0.9))
-  poly(ctx, [P(0.62, c), P(0.96, c), P(0.5, 0.95)], tone(2))
-  if (!mono) {
-    ctx.setFillColor(dim(0.95))
-    ctx.fillEllipse(new Rect(x + s * 0.34, y + s * 0.12, s * 0.1, s * 0.08))
-  }
-}
-
-// Today's round: one slot per hole of the 18, the played ones with their gem, in `rows` rows.
-function scorecard(holes, size, gap, rows, mono, slots = 18) {
-  const perRow = Math.ceil(slots / rows)
-  const ctx = canvas(perRow * size + (perRow - 1) * gap, rows * size + (rows - 1) * gap)
-  for (let i = 0; i < slots; i++) {
-    const r = Math.floor(i / perRow), col = i % perRow
-    drawGem(ctx, holes[i] || null, col * (size + gap), r * (size + gap), size, mono)
-  }
-  return ctx.getImage()
-}
-
-function gemImage(kind, size, mono) {
-  const ctx = canvas(size, size)
-  drawGem(ctx, kind, 0, 0, size, mono)
-  return ctx.getImage()
-}
-
-// The way to the next level: a thin bar of the app, emerald.
-function levelBar(g, width, height) {
-  const ctx = canvas(width, height)
-  const r = height / 2
-  const track = new Path()
-  track.addRoundedRect(new Rect(0, 0, width, height), r, r)
-  ctx.addPath(track)
-  ctx.setFillColor(new Color(GREY, 0.18))
-  ctx.fillPath()
-  const share = g.next ? Math.min(1, Math.max(0, (g.points - g.floor) / Math.max(1, g.next - g.floor))) : 1
-  const fill = Math.max(height, width * share)
-  const steps = Math.max(1, Math.ceil(fill / 6))
-  for (let i = 0; i < steps; i++) {
-    ctx.setFillColor(new Color(mix(PACE.green[0], PACE.green[1], steps === 1 ? 1 : i / (steps - 1))))
-    ctx.fillRect(new Rect(r + ((fill - height) / steps) * i, 0, (fill - height) / steps + 0.6, height))
-  }
-  ctx.setFillColor(new Color(PACE.green[0]))
-  ctx.fillEllipse(new Rect(0, 0, height, height))
-  ctx.setFillColor(new Color(PACE.green[1]))
-  ctx.fillEllipse(new Rect(fill - height, 0, height, height))
-  return ctx.getImage()
-}
-
-function image(stack, img, w, h) {
-  const i = stack.addImage(img)
-  i.imageSize = new Size(w, h)
-  return i
-}
-
-const gemsToday = (g) => ["diamond", "sapphire", "emerald"].reduce((n, k) => n + (g.todayGems[k] || 0), 0)
-const challengeText = (g) => g.challengeProgress >= g.challengeGoal
-  ? "Sfida di oggi vinta: " + g.challenge
-  : "Sfida di oggi: " + g.challenge + ", " + fmt(Math.min(g.challengeProgress, g.challengeGoal)) + " di " + fmt(g.challengeGoal)
-
-// The last line of medium and large: this week's analysis when there is one (a tap opens it),
-// else the challenge of the day.
-function footLine(w, d, g) {
-  if (d.insights && d.insights.headline) {
-    text(w, "💡 " + d.insights.headline, 10.5, { weight: "semibold", color: SECONDARY })
-    return
-  }
-  text(w, challengeText(g), 10.5, { color: g.challengeProgress >= g.challengeGoal ? tint(GEM.emerald.ink) : SECONDARY })
-}
-
-// A hole that just ended, shown off: its gem, its golf name and its points.
-function freshLine(stack, g, size) {
-  const row = stack.addStack()
-  row.layoutHorizontally()
-  row.centerAlignContent()
-  row.spacing = 5
-  image(row, gemImage(g.fresh, size + 4), size + 4, size + 4)
-  const gem = GEM[g.fresh] || GEM.pebble
-  text(row, gem.hole + (g.fresh === "pebble" ? "" : "!"), size, { weight: "bold", color: tint(gem.ink) })
-  if (g.freshPoints) text(row, "+" + fmt(g.freshPoints), size, { weight: "semibold", color: SECONDARY })
-}
-
-// The round under the tasks: the gems of the 18 holes, then where you are and today's points.
-function roundStrip(w, g, width, size) {
-  const gap = (width - 18 * size) / 17
-  image(w, scorecard(g.holes, size, gap, 1, false), width, size)
-  w.addSpacer(4)
-  const cap = w.addStack()
-  cap.layoutHorizontally()
-  text(cap, "Giro " + g.round + ", buca " + g.holes.length + " di 18", 10.5, { color: SECONDARY })
-  cap.addSpacer()
-  text(cap, (g.streak ? g.streak + " di fila, " : "") + "+" + fmt(g.todayPoints) + " oggi", 10.5,
-    { weight: "semibold", color: SECONDARY })
-}
-
 // ---- the sizes
 
 const LAYOUT = {
+  // The most urgent session, and how many others there are.
   small(w, d, online, problem) {
     w.setPadding(12, 12, 12, 12)
     background(w, online)
-    const g = d && d.game
-    const t = d && lead(d)
-    if (d && g && (!t || !(live(t) || t.state === "waiting"))) {
-      // Nothing running: today's scorecard.
-      const h = w.addStack()
-      h.layoutHorizontally()
-      h.centerAlignContent()
-      symbol(h, "flag.fill", 11, GEM.emerald.ink)
-      h.addSpacer(4)
-      text(h, "Giro " + g.round, 12, { weight: "semibold", color: SECONDARY })
-      h.addSpacer()
-      text(h, online ? "+" + fmt(g.todayPoints) : "fuori rete", 12, { weight: "semibold", color: SECONDARY })
-      w.addSpacer(6)
-      text(w, g.level, 17, { weight: "bold" })
-      text(w, fmt(g.points) + " punti", 11, { color: SECONDARY })
-      w.addSpacer()
-      image(w, scorecard(g.holes, 17, 5, 3, false), 6 * 17 + 5 * 5, 3 * 17 + 2 * 5)
-      w.addSpacer()
-      const freshGem = g.fresh && g.fresh !== "pebble" ? GEM[g.fresh] : null
-      text(w, freshGem ? freshGem.hole + "!  +" + fmt(g.freshPoints || 0)
-        : g.streak + " di fila, migliore " + g.bestStreak, 10.5,
-        { weight: "semibold", color: freshGem ? tint(freshGem.ink) : SECONDARY })
-      return
-    }
-    header(w, d, online, problem, { short: true })
-    if (!d) return
-    if (!t) return empty(w)
+    if (!d) return noData(w, problem)
+    const list = urgent(d)
+    const t = list[0]
+    const top = hrow(w, 5)
+    if (!online) text(top, "fuori rete dalle " + hhmm(d.at), 10.5, { weight: "semibold", color: SECONDARY })
+    else if (t) badge(top, t, 11)
+    else text(top, "Claude Code", 11, { weight: "semibold", color: SECONDARY })
+    top.addSpacer()
+    if (list.length > 1) text(top, "+" + (list.length - 1), 11, { weight: "semibold", color: TERTIARY })
+    if (!t) return empty(w, 11.5)
     w.addSpacer()
     text(w, t.name, 13, { weight: "title", lines: 2 })
-    w.addSpacer(3)
-    const b = w.addStack()
-    badge(b, t, 11)
-    w.addSpacer(7)
-    bar(w, t, d, online, 130, 18, { short: true })
     w.addSpacer(6)
-    if (g) {
-      // The round's last holes under the bar.
-      const foot = w.addStack()
-      foot.layoutHorizontally()
-      foot.centerAlignContent()
-      const last = g.holes.slice(-6)
-      image(foot, scorecard(last, 11, 3, 1, false, 6), 6 * 11 + 5 * 3, 11)
-      foot.addSpacer()
-      text(foot, "+" + fmt(g.todayPoints), 10.5, { weight: "semibold", color: SECONDARY })
-    } else {
-      text(w, t.state === "waiting" ? t.waiting : t.over || t.folder, 10.5, { color: SECONDARY })
-    }
+    bar(w, t, d, online, contentWidth("small", 24), 18, { short: true })
+    w.addSpacer(5)
+    const note = noteOf(t)
+    const flagged = t.state === "waiting" || (over(t) && live(t))
+    const color = t.state === "waiting" ? tint(ORANGE) : flagged ? tint(PACE_TEXT[t.pace] || PACE_TEXT.neutral) : SECONDARY
+    // What matters first: what it waits for, how far past; else the folder, and when it ended.
+    const line = flagged && note ? note : t.folder + (note && !live(t) ? ", " + note : "")
+    text(w, line, 10.5, { weight: flagged ? "semibold" : "medium", color, lines: 2 })
+    if (list.length > 1) text(w, restText(list.slice(1), false), 9.5, { color: TERTIARY, lines: 2 })
   },
 
+  // Up to three sessions as two-line rows: the title and the bar.
   medium(w, d, online, problem) {
     w.setPadding(12, 14, 12, 14)
     background(w, online)
-    header(w, d, online, problem)
-    if (!d) return
-    const g = d.game
-    const t = lead(d)
-    const busy = t && (live(t) || t.state === "waiting")
-    if (!busy && g) {
-      // Nothing running: the level, the round, the challenge.
-      w.addSpacer(8)
-      const top = w.addStack()
-      top.layoutHorizontally()
-      top.bottomAlignContent()
-      text(top, g.level, 20, { weight: "bold" })
-      top.addSpacer(8)
-      text(top, fmt(g.points) + " punti", 12, { color: SECONDARY })
-      top.addSpacer()
-      if (g.fresh) freshLine(top, g, 12)
-      w.addSpacer(5)
-      image(w, levelBar(g, 300, 6), 300, 6)
-      w.addSpacer(9)
-      roundStrip(w, g, 300, 14)
-      w.addSpacer(5)
-      footLine(w, d, g)
-      w.addSpacer()
-      return
+    if (!d) return noData(w, problem)
+    const list = d.tasks || []
+    if (!list.length) {
+      header(w, d, online, problem)
+      return empty(w, 12)
     }
-    if (!d.tasks.length) return empty(w)
-    w.addSpacer(8)
-    row(w, t, d, online, 300, { model: false })
-    if (g) {
-      w.addSpacer(9)
-      roundStrip(w, g, 300, 13)
-    } else if (d.tasks[1]) {
-      w.addSpacer(8)
-      row(w, d.tasks[1], d, online, 300, { model: false })
-    }
+    const width = contentWidth("medium", 28)
+    // Two or three rows: as many as fit over the line for the others (or for the Mac away).
+    const room = fitting(list, 134 - (online ? 0 : 15) - (lockedNote ? 12 : 0),
+      (t) => t.state === "waiting" ? 42 : 33, 5, 15)
+    list.slice(0, room).forEach((t, i) => {
+      if (i) w.addSpacer(5)
+      compactRow(w, t, d, online, width)
+    })
     w.addSpacer()
+    if (!online) text(w, "Mac fuori rete dalle " + hhmm(d.at) + ": dati di allora", 10.5, { color: TERTIARY })
+    else if (list.length > room) text(w, restText(list.slice(room)), 10.5, { color: TERTIARY })
   },
 
+  // As many full rows as fit, as in the Mac's panel, under the counts.
   large(w, d, online, problem) {
-    w.setPadding(16, 16, 14, 16)
+    w.setPadding(15, 16, 14, 16)
     background(w, online)
     header(w, d, online, problem)
     if (!d) return
-    const g = d.game
-    if (!d.tasks.length && !g) return empty(w)
-    w.addSpacer(10)
-    d.tasks.slice(0, g ? 3 : 5).forEach((t, i) => {
-      if (i) w.addSpacer(9)
-      row(w, t, d, online, 300)
-    })
-    if (!g) return w.addSpacer()
-    w.addSpacer()
-    // Today's scorecard.
-    const top = w.addStack()
-    top.layoutHorizontally()
-    top.centerAlignContent()
-    symbol(top, "flag.fill", 11, GEM.emerald.ink)
-    top.addSpacer(5)
-    text(top, "Giro " + g.round + " di oggi", 12, { weight: "semibold", color: SECONDARY })
-    top.addSpacer()
-    if (g.fresh) freshLine(top, g, 12)
-    else text(top, "+" + fmt(g.todayPoints) + " oggi", 12, { weight: "semibold", color: SECONDARY })
-    w.addSpacer(6)
-    image(w, scorecard(g.holes, 14.5, (300 - 18 * 14.5) / 17, 1, false), 300, 14.5)
+    const list = d.tasks || []
+    if (!list.length) return empty(w, 12)
     w.addSpacer(8)
-    const lvl = w.addStack()
-    lvl.layoutHorizontally()
-    lvl.bottomAlignContent()
-    text(lvl, g.level, 15, { weight: "bold" })
-    lvl.addSpacer(6)
-    text(lvl, fmt(g.points) + " punti", 11, { color: SECONDARY })
-    lvl.addSpacer()
-    text(lvl, g.nextLevel ? fmt(g.next - g.points) + " a " + g.nextLevel : "in cima", 11, { color: SECONDARY })
-    w.addSpacer(4)
-    image(w, levelBar(g, 300, 6), 300, 6)
-    w.addSpacer(6)
-    const foot = w.addStack()
-    foot.layoutHorizontally()
-    foot.centerAlignContent()
-    foot.spacing = 4
-    for (const k of ["diamond", "sapphire", "emerald", "pebble"]) {
-      image(foot, gemImage(k, 12), 12, 12)
-      text(foot, String(g.todayGems[k] || 0), 11, { weight: "semibold", color: SECONDARY })
-      foot.addSpacer(4)
-    }
-    foot.addSpacer()
-    text(foot, g.streak + " di fila", 11, { weight: "semibold", color: g.streak ? tint(GEM.emerald.ink) : SECONDARY })
-    w.addSpacer(3)
-    footLine(w, d, g)
+    const width = contentWidth("large", 32)
+    // Five or six rows under the counts: as many as fit, the one that waits for you on its card.
+    const shown = fitting(list, 302 - (lockedNote ? 14 : 0), (t) => t.state === "waiting" ? 56 : 45, 6, 19)
+    list.slice(0, shown).forEach((t, i) => {
+      if (i) w.addSpacer(6)
+      row(w, t, d, online, width)
+    })
+    w.addSpacer()
+    if (shown < list.length) text(w, restText(list.slice(shown)), 10.5, { color: TERTIARY })
   },
 
   // Lock screen: iOS draws it in one colour over your wallpaper, and the folder stands in for
   // the prompt, in view of anyone near.
   accessoryCircular(w, d, online) {
     w.addAccessoryWidgetBackground = true
-    const t = d && online ? d.longest : null
-    const g = d && d.game
-    let frac = 0
-    if (t && t.estimate) frac = t.elapsed / t.estimate
-    else if (g && !t) frac = g.challengeProgress / Math.max(1, g.challengeGoal)
+    const t = d && online ? urgent(d)[0] : null
+    let frac = 0, big, small
+    if (!d || !online) [big, small] = ["–", "fuori rete"]
+    else if (t && t.state === "waiting") [big, small] = ["✋", "ti aspetta"]
+    else if (t && live(t)) {
+      frac = t.estimate ? t.elapsed / t.estimate : 0
+      big = Math.floor(t.elapsed / 60) + "m"
+      small = t.estimate ? "su " + Math.max(1, Math.round(t.estimate / 60)) + "m" : "in corso"
+    } else if (t) [big, small] = [String(d.done || 0), d.done === 1 ? "fatto" : "fatti"]
+    else [big, small] = ["0", "in corso"]
     w.backgroundImage = ring(frac, 76, 6)
     w.addSpacer()
-    let big, small
-    if (!d || !online) [big, small] = ["–", "fuori rete"]
-    else if (d.waiting) [big, small] = ["✋", "ti aspetta"]
-    else if (t) [big, small] = [Math.floor(t.elapsed / 60) + "m", d.running + " in corso"]
-    else if (g) [big, small] = [String(gemsToday(g)), gemsToday(g) === 1 ? "gemma" : "gemme"]
-    else [big, small] = [String(d.done), d.done === 1 ? "fatto" : "fatti"]
     text(w, big, 17, { weight: "bold", color: WHITE, scale: 0.6 }).centerAlignText()
     text(w, small, 9, { weight: "semibold", color: WHITE, alpha: 0.8, scale: 0.6 }).centerAlignText()
     w.addSpacer()
   },
 
-  // The time first, big: the running task's clock (ticking by itself), else the last task's time.
+  // The time first, big: the most urgent session's clock (ticking by itself while it runs).
   accessoryRectangular(w, d, online, problem) {
     const white = { color: WHITE }
-    const t = d && (d.tasks.find((x) => x.state === "waiting") || d.longest || d.tasks[0])
+    const t = d && urgent(d)[0]
     if (!d || !t) {
-      text(w, "Task di Claude Code", 13, { ...white, weight: "semibold" })
-      text(w, !d ? problem : online ? "Nessun task nell'ultima ora" : "Mac fuori rete", 12, { ...white, alpha: 0.85, lines: 2 })
+      text(w, "Claude Code", 13, { ...white, weight: "semibold" })
+      text(w, !d ? problem : online ? "Nessuna sessione nell'ultima ora" : "Mac fuori rete", 12, { ...white, alpha: 0.85, lines: 2 })
       return
     }
     const top = w.addStack()
@@ -793,72 +653,54 @@ const LAYOUT = {
       date.lineLimit = 1
       date.minimumScaleFactor = 0.7
     } else {
-      text(top, clock(t.elapsed), 24, { ...white, weight: "bold", scale: 0.7 })
+      text(top, bigClock(t.elapsed), 24, { ...white, weight: "bold", scale: 0.7 })
       top.addSpacer(6)
-      if (t.estimate) text(top, "su " + approx(t.estimate), 12, { ...white, alpha: 0.75 })
+      if (t.state === "waiting") text(top, "✋", 13, white)
       top.addSpacer()
     }
-    const state = t.state === "waiting" ? "✋ ti aspetta"
-      : live(t) ? (t.estimate ? "su " + approx(t.estimate) : "in corso") + (d.running > 1 ? ", " + d.running + " in corso" : "")
-      : t.state === "done" ? "fatto" + (t.end ? " alle " + hhmm(t.end * 1000) : "")
-      : "fermo"
-    text(w, t.folder + ", " + state, 12, { ...white, alpha: 0.85 })
+    // What it is against the estimate first, the folder after: a long folder name gets cut, not that.
+    const state = t.state === "waiting" ? "ti aspetta"
+      : live(t) ? (t.estimate ? "stima " + approx(t.estimate) : "senza stima")
+      : t.state === "done" ? "fatto" : "fermo"
+    const others = (d.tasks || []).length - 1
+    text(w, state + ", " + t.folder + (others > 0 ? ", +" + others : ""), 12, { ...white, alpha: 0.85 })
     w.addSpacer(3)
-    if (!online) text(w, "fuori rete, ultimo dato alle " + hhmm(d.at), 11, { ...white, alpha: 0.6 })
-    else if (t.state === "waiting") text(w, t.waiting, 11, { ...white, alpha: 0.75 })
-    else if (over(t) && t.state !== "stale") text(w, t.overText || t.over, 11, { ...white, weight: "semibold" })
-    else image(w, barImage(t, 150, 5, true).image, 150, 5).cornerRadius = 2.5
+    const note = noteOf(t)
+    if (!online) text(w, "fuori rete, dato delle " + hhmm(d.at), 11, { ...white, alpha: 0.6 })
+    else if (note && (t.state === "waiting" || (over(t) && live(t)) || t.state === "done")) {
+      text(w, note, 11, { ...white, weight: "semibold", alpha: t.state === "done" ? 0.75 : 1 })
+    } else if (t.estimate) {
+      const i = w.addImage(barImage(t, 150, 5, true).image)
+      i.imageSize = new Size(150, 5)
+      i.cornerRadius = 2.5
+    }
   },
 
   accessoryInline(w, d, online, problem) {
     let s
-    const g = d && d.game
-    if (!d) s = "Task di Claude Code, " + problem.toLowerCase()
-    else if (!online) s = "Task di Claude Code, fuori rete"
-    else if (d.waiting) s = d.waiting + " ti aspetta"
-    else if (d.longest) s = d.running + " in corso, " + clock(d.longest.elapsed)
-      + (d.longest.estimate ? " su " + approx(d.longest.estimate) : "")
-    else if (d.tasks.find((x) => x.state === "done")) {
-      const last = d.tasks.find((x) => x.state === "done")
-      s = "Ultimo task " + clock(last.elapsed) + (last.estimate ? " su " + approx(last.estimate) : "")
-    } else if (g) s = gemsToday(g) + (gemsToday(g) === 1 ? " gemma" : " gemme") + " oggi, " + g.streak + " di fila"
-    else s = (d.done === 1 ? "1 fatto" : d.done + " fatti") + " nell'ultima ora"
+    const t = d && online ? urgent(d)[0] : null
+    if (!d) s = "TaskETA, " + String(problem || "Mac fuori rete").toLowerCase()
+    else if (!online) s = "TaskETA, Mac fuori rete"
+    else if (!t) s = "Nessuna sessione nell'ultima ora"
+    else if (t.state === "waiting") s = t.folder + " ti aspetta"
+    else if (live(t)) s = clock(t.elapsed) + (t.estimate ? " su " + approx(t.estimate) : "") + ", " + t.folder
+    else s = (t.state === "done" ? "Fatto in " : "Fermo, ") + clock(t.elapsed) + ", " + t.folder
     w.addText(s)
   },
 }
 
 function widgetFor(family, d, online, problem, theme) {
-  applyTheme(theme !== undefined ? theme : args.widgetParameter, d && d.game)
+  applyTheme(theme !== undefined ? theme : args.widgetParameter, d)
   const w = new ListWidget()
   ;(LAYOUT[family] || LAYOUT.medium)(w, d, online, problem)
   if (lockedNote && !String(family).startsWith("accessory")) {
     w.addSpacer(2)
     text(w, lockedNote, 9.5, { color: SECONDARY })
   }
-  // With this week's analysis in, a tap on a Home widget opens it (see insightsPopup).
-  if (d && d.insights && !String(family).startsWith("accessory")) {
-    w.url = "scriptable:///run/" + encodeURIComponent(Script.name()) + "?insights=1"
-  }
-  // Sooner while something runs; iOS decides in the end (often every 15 minutes or so).
-  const minutes = d && online && d.running ? 1 : online ? 10 : 15
+  // Sooner while something runs or waits; iOS decides in the end (often every 15 minutes or so).
+  const minutes = d && online && (d.running || d.waiting) ? 1 : online ? 10 : 15
   w.refreshAfterDate = new Date(Date.now() + minutes * 60 * 1000)
   return w
-}
-
-// ---- this week's analysis, written by an analyst outside the project (see insights/README.md)
-
-async function insightsPopup(d) {
-  const a = new Alert()
-  const ins = d && d.insights
-  if (!ins) {
-    a.title = "Analisi della settimana"
-    a.message = "Non c'è ancora: arriva il lunedì mattina, scritta da un agente che legge solo i numeri della settimana."
-  } else {
-    a.title = ins.headline || "Analisi della settimana"
-    a.message = (ins.period ? ins.period + "\n\n" : "") + (ins.items || []).map((i) => "• " + i.title + "\n" + i.body).join("\n\n")
-  }
-  a.addCancelAction("Chiudi")
-  await a.presentSheet()
 }
 
 // ---- run
@@ -869,44 +711,38 @@ async function main() {
 
   if (config.runsInWidget || config.runsInAccessoryWidget) {
     Script.setWidget(widgetFor(config.widgetFamily, data, online, problem))
-  } else if (args.queryParameters && args.queryParameters.insights) {
-    await insightsPopup(data)
-  } else {
-    // In the app: a preview of each size, and whether the Mac answers.
-    const sizes = [
-      ["Home piccolo", "small", "presentSmall"],
-      ["Home medio", "medium", "presentMedium"],
-      ["Home grande", "large", "presentLarge"],
-      ["Blocco schermo rotondo", "accessoryCircular", "presentAccessoryCircular"],
-      ["Blocco schermo rettangolare", "accessoryRectangular", "presentAccessoryRectangular"],
-      ["Blocco schermo in riga", "accessoryInline", "presentAccessoryInline"],
-    ]
-    const alert = new Alert()
-    alert.title = "TaskETA"
-    alert.message = online ? "Collegato a " + data.mac + "."
-      : problem + "." + "\n\nIndirizzo: " + MAC + (detail ? "\nErrore: " + detail : "")
-    const g = data && data.game
-    const won = (g && g.themes) || []
-    const styles = ["fairway", "notte", "oro"]
-    alert.message += "\n\nStili: " + styles.map((id) => THEMES[id].name + (won.includes(id) ? " ✓ (scrivi «" + id + "» nel Parameter del widget)"
-      : " 🔒 " + ((g && g.themeHints && g.themeHints[id]) || ""))).join("; ") + "."
-    for (const [label] of sizes) alert.addAction(label)
-    for (const id of styles) alert.addAction("Stile " + THEMES[id].name + (won.includes(id) ? "" : " 🔒") + ", Home medio")
-    if (data && data.insights) alert.addAction("Analisi della settimana")
-    alert.addCancelAction("Chiudi")
-    const pick = await alert.presentSheet()
-    if (pick >= 0 && pick < sizes.length) {
-      const [, family, present] = sizes[pick]
-      const w = widgetFor(family, data, online, problem, null)
-      await (typeof w[present] === "function" ? w[present]() : w.presentSmall())
-    } else if (pick >= sizes.length && pick < sizes.length + styles.length) {
-      // A preview of the style even before it is won: the widget itself waits for the unlock.
-      const id = styles[pick - sizes.length]
-      const preview = data && data.game ? { ...data, game: { ...data.game, themes: [...won, id] } } : data
-      await widgetFor("medium", preview, online, problem, id).presentMedium()
-    } else if (pick === sizes.length + styles.length) {
-      await insightsPopup(data)
-    }
+    return
+  }
+  // In the app: a preview of each size, and whether the Mac answers.
+  const sizes = [
+    ["Home piccolo", "small", "presentSmall"],
+    ["Home medio", "medium", "presentMedium"],
+    ["Home grande", "large", "presentLarge"],
+    ["Blocco schermo rotondo", "accessoryCircular", "presentAccessoryCircular"],
+    ["Blocco schermo rettangolare", "accessoryRectangular", "presentAccessoryRectangular"],
+    ["Blocco schermo in riga", "accessoryInline", "presentAccessoryInline"],
+  ]
+  const alert = new Alert()
+  alert.title = "TaskETA"
+  alert.message = online ? "Collegato a " + data.mac + "."
+    : problem + "." + "\n\nIndirizzo: " + MAC + (detail ? "\nErrore: " + detail : "")
+  const won = (data && (data.themes || (data.game && data.game.themes))) || []
+  const hints = (data && (data.themeHints || (data.game && data.game.themeHints))) || {}
+  const styles = ["fairway", "notte", "oro"]
+  alert.message += "\n\nStili: " + styles.map((id) => THEMES[id].name + (won.includes(id) ? " ✓ (sceglilo sul Mac: Analytics, «Stili iPhone»)"
+    : " 🔒 " + (hints[id] || ""))).join("; ") + "."
+  for (const [label] of sizes) alert.addAction(label)
+  for (const id of styles) alert.addAction("Stile " + THEMES[id].name + (won.includes(id) ? "" : " 🔒") + ", Home medio")
+  alert.addCancelAction("Chiudi")
+  const pick = await alert.presentSheet()
+  if (pick >= 0 && pick < sizes.length) {
+    const [, family, present] = sizes[pick]
+    const w = widgetFor(family, data, online, problem, null)
+    await (typeof w[present] === "function" ? w[present]() : w.presentSmall())
+  } else if (pick >= sizes.length && pick < sizes.length + styles.length) {
+    // A preview of the style even before it is won: the widget itself waits for the unlock.
+    const id = styles[pick - sizes.length]
+    await widgetFor("medium", data ? { ...data, themes: [...won, id] } : data, online, problem, id).presentMedium()
   }
 }
 

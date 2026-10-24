@@ -9,8 +9,10 @@ import SwiftUI
 //   TaskETA --login on|off          open at login, then exit (used by build.sh)
 //   TaskETA --snapshot FILE.png [--dark] [--demo]   render the panel to a PNG, then exit
 //   TaskETA --touchbar-snapshot F.png  render the full Touch Bar with demo tasks, then exit
+//   TaskETA --touchbar-demo         the running app shows the Touch Bar demo for a minute, then exit
 //   TaskETA --phone-script          write the iPhone script to iCloud Drive > Scriptable, then exit
 //   TaskETA --selftest              check the parsers of files written by others, exit 0 if all pass
+//   TaskETA --course-report         where Nick is on Il campo, every trial with its reason, then exit
 //   TASKETA_DEBUG_DIR=DIR TaskETA    the app, also writing its state to DIR 4 times a second (for tests)
 //   TASKETA_DEBUG_REGULAR=1 TaskETA  the app with a Dock icon, for screen tools that list only regular apps
 //   TASKETA_DEBUG_TOAST=1 TaskETA    the app, showing one notification of each kind at start (the app's own)
@@ -354,6 +356,27 @@ enum SelfTest {
         check(GemChallenge.cleanFive.progress(gems.holes) == 1 && GemChallenge.twoDiamonds.progress(gems.holes) == 3,
               "gem challenges")
 
+        // The game's map: the days numbered as in dove-sono.py, the holes closed in order, the numbers
+        // for the page. A full round of 18 diamonds on one day closes holes 1 and 2, not 3 (10.000 points).
+        check(CampoGame.ordinal(1970, 1, 1) == 719_163 && CampoGame.ordinal(2024, 2, 29) == 738_945
+              && CampoGame.ordinal(2026, 10, 24) == 739_913, "campo day numbers")
+        let morning = Calendar.current.date(from: DateComponents(year: 2026, month: 10, day: 20, hour: 9))?.timeIntervalSince1970 ?? now
+        let round = (0..<18).map { i in
+            PastTask(id: "r\(i)", start: morning + Double(i) * 600, real: 300, estimate: 300, range: (200, 450),
+                     model: "opus-5-5", project: "demo", prompt: "", session: "s", kind: "quick")
+        }
+        let roundGems = GemStats(round, now: Date(timeIntervalSince1970: morning + 18 * 600))
+        let field = CampoGame(round, points: roundGems.points).course()
+        check(roundGems.points == 8_525 && field.prefix(3).map(\.closed) == [true, true, false], "campo holes: \(field.map(\.closed))")
+        let page = CampoData.make(round, golf: [], phone: .init(synced: nil, note: ""), now: Date(timeIntervalSince1970: morning + 18 * 600))
+        check(page.nowHole == 3 && page.prevGreen == 4_000 && page.played == 18 && page.restart == 0 && page.clean == 100
+              && page.holes[0].s == "done" && page.holes[2].s == "now" && page.json.hasPrefix("{"), "campo page: \(page.nowHole) \(page.restart)")
+
+        // Il campo's engine: powers, reasons, the mini golf's courses and Claude's own score (CampoEngine.swift).
+        failures += CampoEngineTest.failures()
+        failures += GolfRulesTest.failures()
+        failures += GameMoodTest.failures()
+
         print(failures.isEmpty ? "selftest ok" : "selftest failed: " + failures.joined(separator: "; "))
         return failures.isEmpty
     }
@@ -464,6 +487,14 @@ if args.contains("--phone-script") {
         exit(1)
     }
 }
+if args.contains("--course-report") {
+    // Where Nick is on the course, with every reason, from the index on disk (CampoEngine.swift).
+    let started = Date()
+    let engine = CampoNow.shared.engine()
+    print(engine.report)
+    print(String(format: "(letto e calcolato in %.0f ms)", Date().timeIntervalSince(started) * 1000))
+    exit(0)
+}
 if args.contains("--selftest") {
     let ok = MainActor.assumeIsolated { SelfTest.run() }
     exit(ok ? 0 : 1)
@@ -473,6 +504,12 @@ if let i = args.firstIndex(of: "--cheer"), i + 1 < args.count {
     _ = NSApplication.shared
     JohnCena.cheer(level: Int(args[i + 1]) ?? 0)
     RunLoop.main.run(until: Date().addingTimeInterval(6))
+    exit(0)
+}
+if args.contains("--touchbar-demo") {
+    // Tells the running app to go through the Touch Bar's states on the real Touch Bar, then exits.
+    DistributedNotificationCenter.default().postNotificationName(TouchBarController.demoNotice, object: nil,
+                                                                 userInfo: nil, deliverImmediately: true)
     exit(0)
 }
 /// The canvas of --touchbar-snapshot, laid out from the top.
@@ -487,17 +524,7 @@ if let i = args.firstIndex(of: "--touchbar-snapshot"), i + 1 < args.count {
     _ = NSApplication.shared
     let ok = MainActor.assumeIsolated { () -> Bool in
         let controller = TouchBarController(store: TaskStore.demo())
-        let states: [(String, StripModel)] = [
-            ("demo: ti aspetta", controller.stripModel(now: controller.store.now)),
-            ("3 ti aspettano", .waiting("ti aspetta", count: 3)),
-            ("1 in corso", .running(75, pace: .green, behind: [])),
-            ("2 in corso", .running(724, pace: .red, behind: [.green])),
-            ("4 in corso", .running(6125, pace: .yellow, behind: [.green, .green, .neutral])),
-            ("buca chiusa", .hole(.sapphire)),
-            ("2 in background", .background(1300, count: 2)),
-            ("2 finite", .finished(count: 2)),
-            ("niente in corso", .round(11)),
-        ]
+        let states = controller.demoStates()
         let view = SnapshotCanvas(frame: NSRect(x: 0, y: 0, width: 1085, height: 162))
         view.appearance = NSAppearance(named: .darkAqua)
         view.wantsLayer = true
@@ -539,6 +566,7 @@ if let i = args.firstIndex(of: "--dashboard-snapshot"), i + 1 < args.count {
                                    chatLink: { _ in nil })
         model.historyLimit = 12
         model.loadNow()
+        CampoSnapshot.prepare(model.all, dark: args.contains("--dark"), width: 940)
         let view = DashboardContent(model: model).padding(20).frame(width: 980)
             .background(args.contains("--dark") ? Color(white: 0.12) : Color(white: 0.96))
             .environment(\.colorScheme, args.contains("--dark") ? .dark : .light)

@@ -55,44 +55,65 @@ extension WeeklyInsights.Item {
     }
 }
 
-/// The dashboard's card: the headline, and the whole analysis a click away.
-struct InsightsCard: View {
+/// The dashboard's widget: the headline, the points' titles when there is room, and the whole
+/// analysis a click away.
+struct InsightsWidget: View {
     let insights: WeeklyInsights?
+    let size: WidgetSize
     @State private var open = false
 
     var body: some View {
-        DashCard(title: "Analisi della settimana") {
+        WidgetChrome(role: .plate, title: "Analisi della settimana",
+                     subtitle: insights.map { [$0.period, "\($0.items.count) punti, da un analista che vede solo i numeri"]
+                         .compactMap { $0 }.joined(separator: ", ") } ?? "ogni lunedì mattina") {
             if let ins = insights {
-                HStack(alignment: .center, spacing: 12) {
-                    Text("💡").font(.system(size: 26))
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(ins.headline).font(.system(size: 14, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
-                        Text([ins.period, "\(ins.items.count) punti, scritti da un analista che vede solo i numeri"]
-                                .compactMap { $0 }.joined(separator: ", "))
-                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                // An icon, not a button: the pointer on it opens the analysis at once (a click too).
+                Image(systemName: "text.magnifyingglass")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(open ? Color.accentColor : .secondary)
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(Color.primary.opacity(open ? 0.1 : 0.05)))
+                    .contentShape(Circle())
+                    .onHover { inside in
+                        if inside { open = true }
+                        inside ? NSCursor.pointingHand.push() : NSCursor.pop()
                     }
-                    Spacer()
-                    // An icon, not a button: the pointer on it opens the analysis at once (a click too).
-                    Image(systemName: "text.magnifyingglass")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(open ? Color.accentColor : .secondary)
-                        .frame(width: 34, height: 34)
-                        .background(Circle().fill(Color.primary.opacity(open ? 0.1 : 0.05)))
-                        .contentShape(Circle())
-                        .onHover { inside in
-                            if inside { open = true }
-                            inside ? NSCursor.pointingHand.push() : NSCursor.pop()
+                    .onTapGesture { open = true }
+                    .help("Leggi l'analisi")
+                    .accessibilityLabel("Leggi l'analisi")
+                    .accessibilityAddTraits(.isButton)
+                    .popover(isPresented: $open, arrowEdge: .bottom) { InsightsDetail(insights: ins) }
+            }
+        } content: {
+            if let ins = insights {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(ins.headline).font(.system(size: size.width >= 4 ? 17 : 14, weight: .semibold))
+                        .lineLimit(size.height >= 2 ? 3 : 2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if size.height >= 2 {
+                        ForEach(ins.items.prefix(4)) { item in
+                            Label(item.title, systemImage: item.symbol)
+                                .font(.system(size: 12))
+                                .lineLimit(1)
                         }
-                        .onTapGesture { open = true }
-                        .help("Leggi l'analisi")
-                        .accessibilityLabel("Leggi l'analisi")
-                        .accessibilityAddTraits(.isButton)
-                        .popover(isPresented: $open, arrowEdge: .bottom) { InsightsDetail(insights: ins) }
+                    }
                 }
             } else {
                 Text("La prima analisi arriva lunedì mattina: un agente esterno legge solo i numeri della settimana (niente prompt, niente file) e scrive cosa vede.")
                     .font(.system(size: 12)).foregroundStyle(.secondary)
             }
+        }
+    }
+}
+
+extension WeeklyInsights.Item {
+    /// The kind as a symbol, for the widget's list.
+    var symbol: String {
+        switch kind {
+        case "trend": return "chart.line.uptrend.xyaxis"
+        case "record": return "trophy"
+        case "warning": return "exclamationmark.triangle"
+        default: return "lightbulb"
         }
     }
 }
