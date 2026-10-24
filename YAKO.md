@@ -245,3 +245,7 @@ Per installarla, chiudi la TaskETA in esecuzione, copia `widget/build/TaskETA.ap
 - `TASKETA_DEBUG_GEMS=1`: una giornata di gemme di esempio nella dashboard.
 - `TASKETA_DEBUG_FIELD=ghiaccio` (o `biliardo`): il minigolf su quel campo, senza averlo vinto.
 - `TASKETA_DEBUG_DIR=cartella`: scrive lo stato e le catture lì, 4 volte al secondo.
+
+## Fuori dal repo
+
+Le skill `tasketa-gioco` e `yako-touch` e il task programmato dell'analisi del lunedì vivono nelle cartelle di Claude sul Mac. In `extras/` c'è una copia di ciascuno, con le istruzioni per riattivarli (`extras/README.md`).
