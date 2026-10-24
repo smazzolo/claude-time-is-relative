@@ -1,8 +1,8 @@
 # Il campo: il gioco delle stime a livelli
 
-Proposta di progetto, 24 ottobre 2026. Niente di questo è ancora costruito: qui c'è la struttura, da fare un pezzo alla volta. La skill `/tasketa-gioco` la ricorda, dice a che buca sei e aggiorna la mappa.
+Proposta di progetto, 24 ottobre 2026. Una parte è costruita nella v2.7 (24 ottobre sera): le sezioni fatte hanno il segno **[costruito, v2.7]**, e cosa c'è nell'app, versione per versione, è in `YAKO.md`. Il resto è la struttura, da fare un pezzo alla volta. La skill `/tasketa-gioco` la ricorda, dice a che buca sei e aggiorna la mappa.
 
-Legenda: **[c'è già]** esiste oggi nell'app · **[cambia]** esiste ma cambia · **[nuovo]** da fare.
+Legenda: **[c'è già]** esisteva già prima del campo · **[cambia]** esiste ma cambia · **[nuovo]** da fare · **[costruito, v2.7]** fatto nella v2.7.
 
 ## L'idea in cinque righe
 
@@ -78,7 +78,9 @@ Le soglie dei punti sono quelle dei livelli di oggi **[c'è già]**. Prove e pot
 
 **Gli stili non si scrivono più nel Parameter.** Nella dashboard si sceglie lo stile con un clic e l'app lo manda al widget insieme ai dati di `/status`. Il Parameter resta solo per chi vuole due widget con stili diversi. È la risposta al riquadro "Stili del widget iPhone" che oggi non si capisce: un potere vinto funziona da solo, uno da vincere dice quale buca lo dà.
 
-## Il minigolf: mazza, ghiaccio e biliardo [nuovo]
+## Il minigolf: mazza, ghiaccio e biliardo [costruito, v2.7]
+
+Costruito nella v2.7 in `GolfRules.swift`: cosa fa oggi è in `YAKO.md`, sezione «Il gioco a livelli». Sotto, il progetto com'era.
 
 Il minigolf segreto diventa il premio delle stime: più buche fai con le stime, più campi si aprono nel minigolf, per sempre.
 
@@ -168,7 +170,9 @@ Nella Touch Bar resta il solo nome della buca, perché non c'è spazio.
 
 **Leggero**: la riga dell'attesa si sceglie una volta, quando arriva la stima. Il perché si calcola una volta, quando il task finisce. Nessun timer in più, niente che giri a vuoto.
 
-## Anche Claude gioca [nuovo]
+## Anche Claude gioca [costruito, v2.7]
+
+Costruito nella v2.7, con una differenza dal progetto: la riga nell'hook è accesa di base. `task_eta.py score` la mostra, `score off` la spegne e `score on` la riaccende (anche `TASK_ETA_SCORE=off`). Nell'app il punteggio è `ClaudeScore` in `CampoEngine.swift`. Sotto, il progetto com'era.
 
 Nick, 24 ottobre: le gemme sono anche un gioco per l'AI. Le gemme danno un voto alle stime ⏱ di Claude, quindi il giocatore vero è Claude quanto Nick.
 
@@ -290,9 +294,22 @@ Cosa ne segue:
 
 **Avvisi** **[nuovo]**: uno quando chiudi una buca («Buca 5 chiusa: nuovo potere, Golf di notte») e uno quando si apre un campo del minigolf («Campo ghiacciato aperto»). Un clic apre la dashboard.
 
-## La mappa dentro Analytics [nuovo]
+## La mappa dentro Analytics [costruito, v2.7]
 
 Nick, 24 ottobre: la mappa va messa anche dentro "Analytics dei task", e tutta la parte del minigolf di Analytics va rifatta nello stile della mappa.
+
+### Com'è stato costruito
+
+- **La pagina**: `widget/campo/il-campo.html`, uguale byte per byte a `templates/il-campo.html` della skill. I font Barlow (licenza OFL) sono in `widget/campo/fonts/`, e `build.sh` copia la cartella in `Resources`.
+  - Senza `window.CAMPO_DATA` è la mappa pubblicata, con i suoi numeri.
+  - Con `CAMPO_DATA` usa i font locali e la modalità `embed`: niente scroll, intestazione corta. A riposo niente si muove: acqua, bandiera e luce del pollaio solo con il puntatore sopra.
+  - Corretti due difetti della prima mappa, anche in quella pubblicata: le schede ora si aprono accanto alla buca (`placePop`) e la scheda vuota non si vede più (`.pop[hidden]`).
+- **Il widget**: «Il campo», 4×4 o 4×5, in `DashboardGrid.swift`. `Campo.swift` prepara i numeri (`CampoData`, cioè `window.CAMPO_DATA`) e la vista: un `WKWebView` che esiste solo con Analytics aperta. I link vanno nel browser, la rotella passa alla dashboard.
+- **Lo stile**: `CampoStyle.swift`, con i colori della tabella qui sotto e Barlow. `MinigolfCard` e `GemsCard` sono rifatte (score card, i tre campi con il lucchetto, targhette di legno, niente emoji); la card del gioco è stata poi accorciata (vedi «La card corta»).
+- **Memoria misurata**: a riposo 28–33 MB e nessun processo WebKit. Con la mappa aperta circa 85 MB in più, misurati sul web view fuori schermo. Alla chiusura la pagina si libera in 2 secondi, la parte grafica entro un minuto.
+- **Da provare a mano**, perché la sessione non ha potuto aprire l'app: le schede in Analytics, il link @yakonft, la rotella sopra la mappa, il trascinamento del widget in «Modifica», la memoria con Analytics aperta e poi chiusa.
+
+Sotto, il progetto com'era.
 
 ### La mappa come widget della griglia
 
@@ -389,6 +406,8 @@ Nick, 24 ottobre: «la parte delle gemme è troppo lunga: metti molte cose che n
 - **Stagione 2**: un campo nuovo con 9 buche più difficili e poteri nuovi. I punti ripartono, i poteri vinti restano.
 
 ## Primi passi per costruirlo
+
+Dopo la v2.7 sono fatti i passi 1–5, con `CampoEngine.swift` al posto di `Course.swift`, e il 10. Dei poteri funzionano Fairway, Mazza forte, Golf di notte e Trofeo; gli altri risultano «vinti, ancora da costruire» (`CampoPower.built`). Per il resto vale `YAKO.md`.
 
 1. Leggere `kind_declared` dall'indice in `PastTask` (oggi non c'è) e aggiungere a `GemStats` quello che serve alle prove: bogey e disastri per giro, giro contro il par, serie per tipo, giorni al 70%.
 2. `Course.swift`: le 9 buche come dati (titolo, zona, soglia, prove, potere) e lo stato del campo calcolato in un solo passaggio sull'indice, come fa `GemStats`. I poteri valgono dal momento in cui li vinci, non all'indietro. Niente di salvato, tranne lo stile scelto.
