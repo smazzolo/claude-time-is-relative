@@ -13,6 +13,7 @@ import SwiftUI
 //   TASKETA_DEBUG_REGULAR=1 TaskETA  the app with a Dock icon, for screen tools that list only regular apps
 //   TASKETA_DEBUG_TOAST=1 TaskETA    the app, showing one notification of each kind at start (the app's own)
 //   TASKETA_DEBUG_CELEBRATE=1 TaskETA the app, celebrating the first rows (one outcome each) every 5 seconds
+//   TASKETA_DEBUG_GOLF=1 TaskETA     the app with the mini golf unlocked (not saved)
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let store = TaskStore()
@@ -257,6 +258,21 @@ enum SelfTest {
         let slow = Celebration(outcome: .slower, start: now, delta: 610, estimate: 120)
         check(slow.detail == "+10 min (×6,1)", "detail of a slow task: \(slow.detail)")
         check(Celebration(outcome: .faster, start: now, delta: -100).detail == "−1m40s", "detail of a speedrun")
+
+        // Mini golf: the ball stays inside the list and stops; it drops in the hole only once away.
+        var shot = GolfBall(position: CGPoint(x: 50, y: 50), velocity: CGVector(dx: 1400, dy: -900), leftHole: true)
+        var inside = true
+        for _ in 0..<2000 {
+            _ = Golf.advance(&shot, dt: 1.0 / 60, size: CGSize(width: 100, height: 80), hole: CGPoint(x: -100, y: -100))
+            if shot.position.x < 0 || shot.position.x > 100 || shot.position.y < 0 || shot.position.y > 80 { inside = false }
+        }
+        check(inside && shot.velocity == .zero, "golf ball stays inside and stops")
+        var putt = GolfBall(position: CGPoint(x: 20, y: 50), velocity: CGVector(dx: 200, dy: 0), leftHole: true)
+        check(Golf.advance(&putt, dt: 0.25, size: CGSize(width: 300, height: 100), hole: CGPoint(x: 60, y: 52)),
+              "golf ball over the hole")
+        var tee = GolfBall(position: CGPoint(x: 60, y: 50), velocity: CGVector(dx: 50, dy: 0))
+        check(!Golf.advance(&tee, dt: 0.1, size: CGSize(width: 300, height: 100), hole: CGPoint(x: 60, y: 50)),
+              "not in the hole before leaving it")
 
         // The dots of the easter egg bounce off the walls and stay inside.
         check(bounce(5, 10) == 5 && bounce(15, 10) == 5 && bounce(25, 10) == 5 && bounce(-3, 10) == 3, "bounce")

@@ -15,6 +15,11 @@ Aggiunte del 24 ottobre 2026, sopra Yako v1 (tag `yako-v2`).
 - **Pannello corto.** Un clic sull'intestazione lo riduce a "▶ in corso  ✓ fatti" (più la manina se un task ti aspetta), senza tempi; un altro clic lo riapre. Lampeggia di verde quando un task finisce e di arancio quando Claude ti aspetta.
 - **La festa anche nella barra dei menu.** Per qualche secondo il box diventa il timbro dell'esito ("🤌 Dai che ci siamo  stima centrata"), perché l'animazione nella riga si vede solo con la lista a vista.
 - **Easter egg.** Il pallino di "in corso" è cliccabile e pulsa più veloce a ogni clic. Al 10° schizza e rimbalza per tutto il box; al 69° partono 69 pallini.
+- **Minigolf** (v2.1). Al 101° clic sul pallino partono 101 pallini, la voce del Mac dice "Oh yeah! John Cena!" e il minigolf si sblocca per sempre.
+  - Tieni premuto il pallino e tira, come una fionda: la linea di tiro è verde, gialla o rossa secondo la potenza.
+  - Quando lasci, la pallina parte, rimbalza sui bordi della lista e rallenta. Dove c'era il pallino resta una buca con la bandierina.
+  - Se la pallina ripassa sulla buca: fuochi d'artificio su tutta la lista, "⛳ Hole in one!" (o "Buca in N") e di nuovo John Cena.
+  - Se no, si ferma e la ritiri da lì. Lasciata ferma per un minuto e mezzo torna a essere il pallino.
 - **Vetro "regular" per il pannello:** più luminoso. Il "clear" sembrava spento.
 
 # Yako v1

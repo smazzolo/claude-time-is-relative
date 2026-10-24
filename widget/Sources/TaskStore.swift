@@ -268,6 +268,10 @@ final class TaskStore: ObservableObject {
     @Published private(set) var flash: Flash?
     /// The easter egg of the dot next to "in corso": clicks so far, and the dots flying.
     @Published private(set) var dotClicks = 0
+    /// Mini golf on the dot, unlocked for good at its 101st click (see Golf.swift).
+    @Published var golfUnlocked: Bool {
+        didSet { if !demo { UserDefaults.standard.set(golfUnlocked, forKey: "golfUnlocked") } }
+    }
     @Published var dotBurst: DotBurst?
     /// Rows celebrating a task that has just finished (task key -> celebration).
     @Published var celebrations: [String: Celebration] = [:]
@@ -316,6 +320,8 @@ final class TaskStore: ObservableObject {
         self.showAutomated = UserDefaults.standard.bool(forKey: "showAutomated")
         self.hidePrompts = UserDefaults.standard.bool(forKey: "hidePrompts")
         self.compact = UserDefaults.standard.bool(forKey: "panelCompact")
+        self.golfUnlocked = UserDefaults.standard.bool(forKey: "golfUnlocked")
+            || ProcessInfo.processInfo.environment["TASKETA_DEBUG_GOLF"] != nil
         let cutoff = Date().timeIntervalSince1970 - 24 * 3600
         self.dismissed = Set((UserDefaults.standard.stringArray(forKey: "dismissed") ?? []).filter {
             (Double($0.split(separator: "|").last ?? "") ?? 0) > cutoff
@@ -328,6 +334,7 @@ final class TaskStore: ObservableObject {
         self.showAutomated = false
         self.hidePrompts = false
         self.compact = false
+        self.golfUnlocked = false
         self.dismissed = []
         self.items = demoItems
         self.now = now
@@ -545,14 +552,19 @@ final class TaskStore: ObservableObject {
         }
     }
 
-    /// A click on the dot: faster at every click, off it goes at the 10th, 69 of them at the 69th.
+    /// A click on the dot: faster at every click, off it goes at the 10th, 69 of them at the 69th,
+    /// and at the 101st 101 of them and the mini golf, for good.
     func tapDot() {
         dotClicks += 1
-        guard dotClicks == 10 || dotClicks == 69 else { return }
-        let burst = DotBurst(count: dotClicks == 69 ? 69 : 1, start: Date().timeIntervalSince1970)
+        guard dotClicks == 10 || dotClicks == 69 || dotClicks == 101 else { return }
+        let burst = DotBurst(count: dotClicks == 10 ? 1 : dotClicks, start: Date().timeIntervalSince1970)
         dotBurst = burst
-        NSSound(named: burst.count == 69 ? "Hero" : "Pop")?.play()
-        if dotClicks == 69 { dotClicks = 0 }
+        if dotClicks == 101 {
+            golfUnlocked = true
+            JohnCena.cheer()
+        } else {
+            NSSound(named: burst.count == 69 ? "Hero" : "Pop")?.play()
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + DotBurst.duration + 0.3) { [weak self] in
             if self?.dotBurst == burst { self?.dotBurst = nil }
         }

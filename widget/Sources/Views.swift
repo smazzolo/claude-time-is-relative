@@ -142,6 +142,7 @@ struct StateBadge: View {
     let item: TaskItem
     var dotClicks = 0
     var onDot: (() -> Void)? = nil
+    @Environment(\.golf) private var golf
 
     var body: some View {
         Group {
@@ -152,12 +153,21 @@ struct StateBadge: View {
                 // The dot is an easter egg: it pulses faster at every click (see TaskStore.tapDot).
                 let badge = HStack(spacing: 3) {
                     Image(systemName: "circle.fill").imageScale(.small)
-                        .symbolEffect(.pulse, options: .repeating.speed(1 + Double(dotClicks) / 3), isActive: dotClicks > 0)
+                        .symbolEffect(.pulse, options: .repeating.speed(min(6, 1 + Double(dotClicks) / 3)), isActive: dotClicks > 0)
                         .symbolEffect(.bounce, value: dotClicks)
                     Text("in corso")
                 }
                 .foregroundStyle(Color.green)
-                if let onDot {
+                if let onDot, let golf {
+                    // Mini golf unlocked: hold and pull the dot like a slingshot.
+                    badge.contentShape(Rectangle())
+                        .onTapGesture(perform: onDot)
+                        .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .named("golf"))
+                            .onChanged { golf.pull(from: $0.startLocation, to: $0.location) }
+                            .onEnded { _ in golf.release() })
+                        .reportsClickFrame()
+                        .help("Tienimi premuto e tira, come una fionda")
+                } else if let onDot {
                     badge.contentShape(Rectangle()).onTapGesture(perform: onDot).reportsClickFrame()
                 } else {
                     badge
@@ -478,6 +488,9 @@ struct TaskList: View {
     /// Called when the list's height changes (the panel then fits its window to it).
     var onHeightChange: () -> Void = {}
     @State private var contentHeight: CGFloat = 0
+    /// Which list this is, for its mini golf game: "panel" or "popover".
+    var golfPlace = "popover"
+    private var golf: GolfGame { GolfGame.game(golfPlace) }
 
     static let maxScrollHeight: CGFloat = 470
 
@@ -511,6 +524,9 @@ struct TaskList: View {
         .overlay {
             if let burst = store.dotBurst { DotBurstView(burst: burst).padding(-8) }
         }
+        .overlay { if store.golfUnlocked { GolfLayer(game: golf) } }
+        .coordinateSpace(name: "golf")
+        .environment(\.golf, store.golfUnlocked ? golf : nil)
     }
 
     private var header: some View {
@@ -616,7 +632,7 @@ struct PanelView: View {
             if store.compact {
                 CompactPanel(store: store).fixedSize()
             } else {
-                TaskList(store: store, scrolls: scrolls, onHeightChange: onResize)
+                TaskList(store: store, scrolls: scrolls, onHeightChange: onResize, golfPlace: "panel")
                     .padding(16)
                     .frame(width: 350, alignment: .topLeading)
                     .fixedSize(horizontal: false, vertical: true)
