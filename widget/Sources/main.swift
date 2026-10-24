@@ -331,6 +331,16 @@ enum SelfTest {
             check(stats.withEstimate == 2 && stats.inside == 1 && stats.bestStreak == 1, "dashboard stats")
         }
 
+        // The gems: one per outcome, points with the streak, the levels, the round of 18.
+        check(Gem(.exact) == .diamond && Gem(.faster) == .sapphire && Gem(.onTime) == .emerald && Gem(.slower) == .pebble, "gems")
+        let gems = GemStats.sample(now: Date(timeIntervalSince1970: now))
+        check(gems.holes.map(\.points).prefix(5) == [100, 325, 150, 0, 150], "gem points: \(gems.holes.map(\.points))")
+        check(gems.streak == 1 && gems.bestStreak == 5, "gem streaks: \(gems.streak) \(gems.bestStreak)")
+        check(GemLevel.of(0).name == "Principiante" && GemLevel.of(4_000).name == "Caddie"
+              && GemLevel.of(3_999).next?.name == "Caddie" && GemLevel.of(10_000_000).next == nil, "gem levels")
+        check(GemChallenge.cleanFive.progress(gems.holes) == 1 && GemChallenge.twoDiamonds.progress(gems.holes) == 3,
+              "gem challenges")
+
         print(failures.isEmpty ? "selftest ok" : "selftest failed: " + failures.joined(separator: "; "))
         return failures.isEmpty
     }

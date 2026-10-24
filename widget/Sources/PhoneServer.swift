@@ -15,6 +15,8 @@ final class PhoneServer: ObservableObject {
     private let store: TaskStore
     private let prefs: Prefs
     private var listener: NWListener?
+    /// The index's tasks for the gems, read again only when the index changes (on `queue`).
+    private var indexCache: (stamp: String, tasks: [PastTask])?
     private let queue = DispatchQueue(label: "io.github.matteoikarieth96.TaskETA.phone")
 
     init(store: TaskStore, prefs: Prefs) {
@@ -109,13 +111,15 @@ final class PhoneServer: ObservableObject {
         guard path == "/status" else { return send(connection, 404, ["error": "non trovato"]) }
         let auth = lines.dropFirst().first { $0.lowercased().hasPrefix("authorization:") }
             .map { $0.dropFirst("authorization:".count).trimmingCharacters(in: .whitespaces) } ?? ""
-        // The store and the token live on the main thread.
+        // The gems come from the index, read here; the store and the token live on the main thread.
+        let game = PhoneGame(GemStats(indexTasks()))
         DispatchQueue.main.async { [weak self] in
             guard let self else { return connection.cancel() }
             guard auth == "Bearer \(self.prefs.phoneToken)" else {
                 return self.queue.async { self.send(connection, 401, ["error": "codice sbagliato"]) }
             }
-            let body = self.status()
+            var body = self.status()
+            body.game = game
             self.queue.async { self.send(connection, 200, body) }
         }
     }
@@ -130,6 +134,15 @@ final class PhoneServer: ObservableObject {
 
     // MARK: - what the widget gets
 
+    private func indexTasks() -> [PastTask] {
+        let url = store.dir.deletingLastPathComponent().appendingPathComponent("index.json")
+        let stamp = fileStamp(url.path)
+        if let cache = indexCache, cache.stamp == stamp { return cache.tasks }
+        let tasks = PastTask.load(from: url)
+        indexCache = (stamp, tasks)
+        return tasks
+    }
+
     /// The menu bar's numbers (running, waiting, finished in the last hour, the longest running
     /// task and its pace) and the visible tasks in the list's order, names hidden like the list's.
     func status() -> PhoneStatus {
@@ -139,9 +152,11 @@ final class PhoneServer: ObservableObject {
         let longest = running.max { $0.elapsed(at: now) < $1.elapsed(at: now) }
         let task = { (item: TaskItem) in
             PhoneTask(name: item.shownName(hidePrompts: self.store.hidePrompts), folder: item.folderText,
-                      state: "\(item.state)", elapsed: item.elapsed(at: now), estimate: item.estimate,
-                      low: item.range?.low, high: item.range?.high, pace: item.pace(at: now).name,
-                      over: item.overrunText(at: now, short: true),
+                      model: item.modelText, state: "\(item.state)", elapsed: item.elapsed(at: now),
+                      estimate: item.estimate, low: item.range?.low, high: item.range?.high,
+                      pace: item.pace(at: now).name, over: item.overrunText(at: now, short: true),
+                      overText: item.overrunText(at: now),
+                      end: item.state == .done ? item.data.endTs : nil,
                       waiting: item.state == .waiting ? item.waitingText(hidePrompts: self.store.hidePrompts) : nil)
         }
         return PhoneStatus(mac: SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Mac", now: now,
@@ -210,11 +225,13 @@ struct PhoneStatus: Encodable {
     var done: Int        // finished in the last hour, as in the menu bar
     var longest: PhoneTask?
     var tasks: [PhoneTask]
+    var game: PhoneGame? = nil  // the gems (Gems.swift)
 }
 
 struct PhoneTask: Encodable {
     var name: String     // the session title or the prompt, "Task in <folder>" with prompts hidden
     var folder: String
+    var model: String    // "opus-5-5 xhigh", as under the row on the Mac
     var state: String    // waiting, running, background, stale, done
     var elapsed: Double  // seconds, without the time the task waited for you
     var estimate: Double?
@@ -222,6 +239,8 @@ struct PhoneTask: Encodable {
     var high: Double?
     var pace: String     // green, yellow, red, grey, neutral
     var over: String?    // "+10 min (×6)" once past the estimate
+    var overText: String? // the same in words: "+10 min oltre la stima (×6)"
+    var end: Double?     // when a finished task ended (Unix seconds)
     var waiting: String? // what the session waits for
 }
 

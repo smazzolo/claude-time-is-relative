@@ -244,6 +244,8 @@ struct DashboardContent: View {
                 } else {
                     KPIRow(stats: model.stats)
                     OutcomesCard(stats: model.stats)
+                    GemsCard(stats: ProcessInfo.processInfo.environment["TASKETA_DEBUG_GEMS"] != nil
+                             ? GemStats.sample() : GemStats(model.all))
                     HStack(alignment: .top, spacing: 14) {
                         ScatterCard(stats: model.stats)
                         DaysCard(stats: model.stats)
