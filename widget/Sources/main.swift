@@ -14,6 +14,8 @@ import SwiftUI
 //   TASKETA_DEBUG_TOAST=1 TaskETA    the app, showing one notification of each kind at start (the app's own)
 //   TASKETA_DEBUG_CELEBRATE=1 TaskETA the app, celebrating the first rows (one outcome each) every 5 seconds
 //   TASKETA_DEBUG_GOLF=1 TaskETA     the app with the mini golf unlocked (not saved)
+//   TaskETA --cheer 0|1|2|3         plays the cheer of a hole off that many cushions, then exits
+//   TaskETA --snapshot F --demo --holeinone N   the panel with the show of a hole off N cushions
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let store = TaskStore()
@@ -167,7 +169,9 @@ enum Snapshot {
         }
         if args.contains("--burst") { store.dotBurst = DotBurst(count: 69, start: Date().timeIntervalSince1970 - 1.2) }
         if !demo && !celebrate { store.reload() }
+        let cushions = args.firstIndex(of: "--holeinone").flatMap { $0 + 1 < args.count ? Int(args[$0 + 1]) : nil }
         let view = PanelView(store: store, scrolls: false)
+            .overlay { if let cushions { HoleInOne(start: Date().timeIntervalSince1970 - 1.1, shots: 1, cushions: cushions) } }
             .background(dark ? Color(white: 0.16) : Color(white: 0.95))
             .environment(\.colorScheme, dark ? .dark : .light)
         let renderer = ImageRenderer(content: view)
@@ -267,6 +271,7 @@ enum SelfTest {
             if shot.position.x < 0 || shot.position.x > 100 || shot.position.y < 0 || shot.position.y > 80 { inside = false }
         }
         check(inside && shot.velocity == .zero, "golf ball stays inside and stops")
+        check(shot.cushions >= 3, "cushions counted: \(shot.cushions)")
         var putt = GolfBall(position: CGPoint(x: 20, y: 50), velocity: CGVector(dx: 200, dy: 0), leftHole: true)
         check(Golf.advance(&putt, dt: 0.25, size: CGSize(width: 300, height: 100), hole: CGPoint(x: 60, y: 52)),
               "golf ball over the hole")
@@ -400,6 +405,13 @@ if let i = args.firstIndex(of: "--login"), i + 1 < args.count {
 if args.contains("--selftest") {
     let ok = MainActor.assumeIsolated { SelfTest.run() }
     exit(ok ? 0 : 1)
+}
+if let i = args.firstIndex(of: "--cheer"), i + 1 < args.count {
+    // Plays the cheer of a level (0-3) and exits: for trying the sounds.
+    _ = NSApplication.shared
+    JohnCena.cheer(level: Int(args[i + 1]) ?? 0)
+    RunLoop.main.run(until: Date().addingTimeInterval(6))
+    exit(0)
 }
 if let i = args.firstIndex(of: "--dashboard-snapshot"), i + 1 < args.count {
     _ = NSApplication.shared

@@ -561,7 +561,7 @@ final class TaskStore: ObservableObject {
         dotBurst = burst
         if dotClicks == 101 {
             golfUnlocked = true
-            JohnCena.cheer()
+            JohnCena.cheer(level: 1)
         } else {
             NSSound(named: burst.count == 69 ? "Hero" : "Pop")?.play()
         }

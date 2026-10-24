@@ -20,6 +20,11 @@ Aggiunte del 24 ottobre 2026, sopra Yako v1 (tag `yako-v2`).
   - Quando lasci, la pallina parte, rimbalza sui bordi della lista e rallenta. Dove c'era il pallino resta una buca con la bandierina.
   - Se la pallina ripassa sulla buca: fuochi d'artificio su tutta la lista, "⛳ Hole in one!" (o "Buca in N") e di nuovo John Cena.
   - Se no, si ferma e la ritiri da lì. Lasciata ferma per un minuto e mezzo torna a essere il pallino.
+- **Tiri di sponda** (v2.2). Ogni rimbalzo sui bordi in un tiro è una sponda, e più sponde prima della buca fanno più festa.
+  - Buca diretta: fuochi, "⛳ Hole in one!", fanfara breve e "Oh yeah! John Cena!" cantato dalla voce Good News.
+  - 1–2 sponde: "⛳ Di sponda!" / "⛳ 2 sponde!", due ondate di fuochi, 30 pallini, fanfara più lunga e Superstar che canta "Oh yeah! Oh yeah!".
+  - 3 o più sponde: "🔥 3 SPONDE! 🔥" che trema, tre ondate di fuochi, coriandoli, 101 pallini, la fanfara grande e tre "Oh yeah!" con la risata di Jester.
+  - La fanfara è un arpeggio generico creato dall'app. L'audio vero di John Cena non è incluso perché è protetto da copyright. Puoi però mettere un tuo `john-cena.mp3` (o m4a, wav, aiff) in `~/.claude/task-eta/sounds`: si sente al posto delle voci, due volte con 3 sponde. Nelle impostazioni ci sono "Cartella dei suoni" e "Prova l'esultanza".
 - **Vetro "regular" per il pannello:** più luminoso. Il "clear" sembrava spento.
 
 # Yako v1

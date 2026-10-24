@@ -606,6 +606,15 @@ struct SettingsView: View {
                     Button("Apri la dashboard") { DashboardController.shared.show() }
                     Button("Mostra la cartella dei file live") { prefs.openLiveFolder(store.dir) }
                 }
+                HStack {
+                    Button("Cartella dei suoni") {
+                        try? FileManager.default.createDirectory(at: JohnCena.soundsDir, withIntermediateDirectories: true)
+                        NSWorkspace.shared.activateFileViewerSelecting([JohnCena.soundsDir])
+                    }
+                    Button("Prova l'esultanza") { JohnCena.cheer(level: 3) }
+                }
+                Text("Metti in questa cartella un tuo audio chiamato john-cena (mp3, m4a, wav o aiff): lo sentirai quando fai buca.")
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)

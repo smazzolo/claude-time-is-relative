@@ -12,6 +12,8 @@ struct GolfBall: Equatable {
     var velocity: CGVector
     /// It has been away from the hole: passing over it again now counts.
     var leftHole = false
+    /// Bounces off the edges in this shot: a hole after more of them is worth more.
+    var cushions = 0
 }
 
 enum Golf {
@@ -32,10 +34,10 @@ enum Golf {
         var v = ball.velocity
         let r = radius
         let maxX = max(r, size.width - r), maxY = max(r, size.height - r)
-        if p.x < r { p.x = min(maxX, 2 * r - p.x); v.dx = -v.dx * restitution }
-        if p.x > maxX { p.x = max(r, 2 * maxX - p.x); v.dx = -v.dx * restitution }
-        if p.y < r { p.y = min(maxY, 2 * r - p.y); v.dy = -v.dy * restitution }
-        if p.y > maxY { p.y = max(r, 2 * maxY - p.y); v.dy = -v.dy * restitution }
+        if p.x < r { p.x = min(maxX, 2 * r - p.x); v.dx = -v.dx * restitution; ball.cushions += 1 }
+        if p.x > maxX { p.x = max(r, 2 * maxX - p.x); v.dx = -v.dx * restitution; ball.cushions += 1 }
+        if p.y < r { p.y = min(maxY, 2 * r - p.y); v.dy = -v.dy * restitution; ball.cushions += 1 }
+        if p.y > maxY { p.y = max(r, 2 * maxY - p.y); v.dy = -v.dy * restitution; ball.cushions += 1 }
         let keep = pow(friction, dt)
         v = CGVector(dx: v.dx * keep, dy: v.dy * keep)
         if hypot(v.dx, v.dy) < 12 { v = .zero }
@@ -55,17 +57,118 @@ enum Golf {
     }
 }
 
-/// "Oh yeah! John Cena!", said by the Mac's own voice.
+/// The cheer on a hole, wilder with every cushion: the user's own clip if they put one in the
+/// sounds folder (john-cena.mp3, .m4a, .wav, .aiff or .caf), else the Mac's singing voices. Both
+/// over an original fanfare made here.
 enum JohnCena {
     private static let voice = AVSpeechSynthesizer()
 
-    static func cheer() {
-        let line = AVSpeechUtterance(string: "Oh yeah! John Cena!")
-        line.voice = AVSpeechSynthesisVoice(language: "en-US")
-        line.rate = 0.46
-        line.pitchMultiplier = 0.75
+    /// ~/.claude/task-eta/sounds (next to the live folder).
+    static var soundsDir: URL {
+        TaskStore.defaultDir.deletingLastPathComponent().appendingPathComponent("sounds", isDirectory: true)
+    }
+
+    static func customClip() -> URL? {
+        ["mp3", "m4a", "wav", "aiff", "caf"].lazy
+            .map { soundsDir.appendingPathComponent("john-cena.\($0)") }
+            .first { isRegularFile($0.path) }
+    }
+
+    /// level 0: a hole; 1-2: off one or two cushions; 3: three or more.
+    static func cheer(level: Int = 0) {
+        Fanfare.shared.play(level: level)
         voice.stopSpeaking(at: .immediate)
-        voice.speak(line)
+        if let clip = customClip(), let sound = NSSound(contentsOf: clip, byReference: true) {
+            sound.play()
+            if level >= 3 { // twice for the big one
+                DispatchQueue.main.asyncAfter(deadline: .now() + max(0.6, sound.duration * 0.85)) {
+                    NSSound(contentsOf: clip, byReference: true)?.play()
+                }
+            }
+            return
+        }
+        let lines: [(voice: String, text: String)] = level >= 3
+            ? [("Superstar", "Oh yeah! Oh yeah! Oh yeah!"), ("Good News", "John Cena!"), ("Jester", "Woo hoo hoo!")]
+            : level >= 1 ? [("Superstar", "Oh yeah! Oh yeah!"), ("Good News", "John Cena!")]
+            : [("Good News", "Oh yeah! John Cena!")]
+        for (i, line) in lines.enumerated() {
+            let u = AVSpeechUtterance(string: line.text)
+            u.voice = AVSpeechSynthesisVoice.speechVoices().first { $0.name == line.voice }
+                ?? AVSpeechSynthesisVoice(language: "en-US")
+            u.preUtteranceDelay = i == 0 ? 0.5 : 0
+            voice.speak(u)
+        }
+    }
+}
+
+/// A short brass-like fanfare, made on the spot (rising arpeggios and a final chord), longer and
+/// higher with the level. The audio engine runs only while it plays.
+final class Fanfare {
+    static let shared = Fanfare()
+    private var engine: AVAudioEngine?
+
+    typealias Note = (f: Double, at: Double, len: Double)
+
+    /// The notes of a rising run, one every step seconds.
+    private static func run(_ freqs: [Double], from at: Double, step: Double) -> [Note] {
+        var notes: [Note] = []
+        for (i, f) in freqs.enumerated() { notes.append((f, at + Double(i) * step, step + 0.01)) }
+        return notes
+    }
+
+    private static func notes(level: Int) -> [Note] {
+        let c5 = 523.25, e5 = 659.25, g5 = 783.99, c6 = 1046.5, e6 = 1318.5, g6 = 1568.0, g4 = 392.0
+        switch level {
+        case 0:
+            return [(c5, 0, 0.11), (e5, 0.11, 0.11), (g5, 0.22, 0.11), (c6, 0.33, 0.55)]
+        case 1, 2:
+            return [(g4, 0, 0.1), (c5, 0.1, 0.1), (e5, 0.2, 0.1), (g5, 0.3, 0.1),
+                    (c6, 0.42, 0.8), (e6, 0.42, 0.8), (g5, 0.42, 0.8)]
+        default:
+            let rise: [Note] = run([g4, c5, e5, g5, c6], from: 0, step: 0.08)
+            let higher: [Note] = run([c5, e5, g5, c6, e6], from: 0.5, step: 0.08)
+            let trill: [Note] = run([e6, g6, e6, g6, e6, g6], from: 0.95, step: 0.07)
+            let chord: [Note] = [(c6, 1.4, 1.3), (e6, 1.4, 1.3), (g6, 1.4, 1.3), (c5, 1.4, 1.3)]
+            return rise + higher + trill + chord
+        }
+    }
+
+    func play(level: Int) {
+        let rate = 44100.0
+        let notes = Fanfare.notes(level: level)
+        let total = (notes.map { $0.at + $0.len }.max() ?? 1) + 0.25
+        guard let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1),
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(total * rate)),
+              let data = buffer.floatChannelData?[0] else { return }
+        buffer.frameLength = buffer.frameCapacity
+        let frames = Int(buffer.frameLength)
+        for i in 0..<frames { data[i] = 0 }
+        for note in notes {
+            let from = Int(note.at * rate), count = Int((note.len + 0.15) * rate)
+            for k in 0..<count where from + k < frames {
+                let t = Double(k) / rate
+                let env = min(1, t / 0.012) * (t < note.len ? 1 : max(0, 1 - (t - note.len) / 0.15))
+                let phase = t * note.f
+                let saw = 2 * (phase - (phase + 0.5).rounded(.down))
+                let sample = 0.55 * saw + 0.45 * sin(2 * .pi * phase)
+                data[from + k] += Float(0.11 * env * sample)
+            }
+        }
+        let engine = AVAudioEngine()
+        let player = AVAudioPlayerNode()
+        engine.attach(player)
+        engine.connect(player, to: engine.mainMixerNode, format: format)
+        guard (try? engine.start()) != nil else { return }
+        self.engine?.stop()
+        self.engine = engine
+        player.scheduleBuffer(buffer) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                guard self?.engine === engine else { return }
+                engine.stop()
+                self?.engine = nil
+            }
+        }
+        player.play()
     }
 }
 
@@ -86,6 +189,8 @@ final class GolfGame: ObservableObject {
     @Published private(set) var aim: (from: CGPoint, to: CGPoint)?
     @Published private(set) var sunkAt: Double?
     @Published private(set) var shots = 0
+    /// Cushions of the shot that went in.
+    @Published private(set) var sunkCushions = 0
     var size: CGSize = .zero
     private var timer: Timer?
     private var lastTick: CFTimeInterval = 0
@@ -115,6 +220,7 @@ final class GolfGame: ObservableObject {
         }
         if speed > Golf.maxSpeed { v = CGVector(dx: v.dx / speed * Golf.maxSpeed, dy: v.dy / speed * Golf.maxSpeed) }
         b.velocity = v
+        b.cushions = 0
         ball = b
         shots += 1
         NSSound(named: "Tink")?.play()
@@ -135,10 +241,13 @@ final class GolfGame: ObservableObject {
             b.velocity = .zero
             ball = b
             stop()
+            sunkCushions = b.cushions
             sunkAt = Date().timeIntervalSince1970
-            NSSound(named: "Glass")?.play()
-            JohnCena.cheer()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3.4) { [weak self] in self?.reset() }
+            let level = min(3, b.cushions)
+            JohnCena.cheer(level: level)
+            DispatchQueue.main.asyncAfter(deadline: .now() + HoleInOne.duration(level) + 0.1) { [weak self] in
+                self?.reset()
+            }
             return
         }
         ball = b
@@ -164,6 +273,7 @@ final class GolfGame: ObservableObject {
         aim = nil
         sunkAt = nil
         shots = 0
+        sunkCushions = 0
     }
 
     deinit { timer?.invalidate() }
@@ -206,7 +316,7 @@ struct GolfLayer: View {
                         .help("Tira e lascia")
                 }
                 if let sunk = game.sunkAt {
-                    HoleInOne(start: sunk, shots: game.shots)
+                    HoleInOne(start: sunk, shots: game.shots, cushions: game.sunkCushions)
                 }
             }
             .onAppear { game.size = geo.size }
@@ -237,28 +347,67 @@ struct GolfLayer: View {
     }
 }
 
-/// Fireworks over the whole list and a sticker, for three seconds.
+/// The show on a hole, bigger with every cushion: fireworks over the whole list and a sticker; off
+/// cushions also more waves of fireworks and bouncing dots; off three or more, confetti, 101 dots
+/// and a shaking sticker.
 struct HoleInOne: View {
     let start: Double
     let shots: Int
+    var cushions = 0
+
+    static func duration(_ level: Int) -> Double { level >= 3 ? 5.5 : level >= 1 ? 4.2 : 3.3 }
+
+    private var level: Int { min(3, cushions) }
+
+    private var title: String {
+        switch level {
+        case 0: return shots == 1 ? "⛳ Hole in one!" : "⛳ Buca in \(shots)"
+        case 1: return "⛳ Di sponda!"
+        case 2: return "⛳ 2 sponde!"
+        default: return "🔥 \(cushions) SPONDE! 🔥"
+        }
+    }
+
+    private func shakeAmount(_ t: Double) -> Double {
+        level >= 3 ? sin(t * 55) * 3 * max(0, 1 - t / 2) : 0
+    }
+
+    private func stickerScale(_ t: Double) -> CGFloat {
+        let pop: Double = min(1, 0.3 + t * 2.5)
+        let beat: Double = level >= 3 ? 1 + 0.06 * sin(t * 9) : 1
+        return CGFloat(pop * beat)
+    }
 
     var body: some View {
+        let duration = HoleInOne.duration(level)
         TimelineView(.animation) { timeline in
             let t = timeline.date.timeIntervalSince1970 - start
-            if t >= 0 && t < 3.3 {
+            if t >= 0 && t < duration {
                 ZStack {
-                    Canvas { ctx, size in Particles(outcome: .exact, t: t, size: size).draw(in: &ctx) }
-                    Text(shots == 1 ? "⛳ Hole in one!" : "⛳ Buca in \(shots)")
-                        .font(.system(size: 17, weight: .black, design: .rounded))
+                    Canvas { ctx, size in
+                        Particles(outcome: .exact, t: t, size: size).draw(in: &ctx)
+                        if level >= 1 { Particles(outcome: .exact, t: t - 0.7, size: size).draw(in: &ctx) }
+                        if level >= 3 {
+                            Particles(outcome: .onTime, t: t, size: size).draw(in: &ctx)
+                            Particles(outcome: .exact, t: t - 1.6, size: size).draw(in: &ctx)
+                        }
+                    }
+                    let shake: Double = shakeAmount(t)
+                    Text(title)
+                        .font(.system(size: level >= 3 ? 21 : 17, weight: .black, design: .rounded))
                         .padding(.horizontal, 14)
                         .padding(.vertical, 6)
                         .background(Capsule().fill(Color(nsColor: .windowBackgroundColor).opacity(0.92)))
-                        .overlay(Capsule().strokeBorder(Outcome.exact.palette[0], lineWidth: 2))
-                        .rotationEffect(.degrees(-5))
-                        .scaleEffect(min(1, 0.3 + t * 2.5))
+                        .overlay(Capsule().strokeBorder(level >= 3 ? Pace.red.color : Outcome.exact.palette[0], lineWidth: 2))
+                        .rotationEffect(.degrees(-5 + shake))
+                        .offset(x: shake)
+                        .scaleEffect(stickerScale(t))
                 }
-                .opacity(min(1, (3.3 - t) / 0.5))
+                .opacity(min(1, (duration - t) / 0.5))
             }
+        }
+        .overlay {
+            if level >= 1 { DotBurstView(burst: DotBurst(count: level >= 3 ? 101 : 30, start: start)) }
         }
         .allowsHitTesting(false)
     }
