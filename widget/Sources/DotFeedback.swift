@@ -24,14 +24,19 @@ struct RunningDot: View {
     let dotClicks: Int
     let onDot: ((Double) -> Void)?
     let golf: GolfGame?
+    /// The other way to the mini golf: slide the dot to the end of "corso".
+    var onUnlock: (() -> Void)? = nil
     @State private var pressedAt: Date?
+    @State private var slide: CGFloat = 0
+    @State private var width: CGFloat = 0
 
     var body: some View {
         let badge = HStack(spacing: 3) {
-            dot
+            dot.offset(x: slide)
             Text("in corso")
         }
         .foregroundStyle(Color.green)
+        .background(GeometryReader { g in Color.clear.onAppear { width = g.size.width } })
         if let onDot {
             badge
                 .contentShape(Rectangle())
@@ -120,16 +125,24 @@ struct RunningDot: View {
                 if pressedAt == nil { pressedAt = Date() }
                 if let golf, hypot(v.translation.width, v.translation.height) > 4 {
                     golf.pull(from: v.startLocation, to: v.location)
+                } else if golf == nil, onUnlock != nil, abs(v.translation.height) < 24 {
+                    // Still locked: the dot follows the pointer along "in corso".
+                    slide = min(max(0, v.translation.width), max(0, width - 8))
                 }
             }
             .onEnded { v in
                 let held = Date().timeIntervalSince(pressedAt ?? Date())
                 pressedAt = nil
-                if let golf, hypot(v.translation.width, v.translation.height) > 4 {
+                let moved = hypot(v.translation.width, v.translation.height) > 4
+                if let golf, moved {
                     golf.release()
-                } else {
+                } else if golf == nil, let onUnlock, width > 0, slide >= width - 14 {
+                    slide = 0
+                    onUnlock()
+                } else if !moved || slide < 6 {
                     onDot(held)
                 }
+                withAnimation(.spring(duration: 0.35, bounce: 0.4)) { slide = 0 }
             }
     }
 }

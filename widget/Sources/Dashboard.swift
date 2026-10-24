@@ -253,6 +253,7 @@ struct DashboardContent: View {
                         DashCard(title: "Per modello") { HoursBars(rows: model.stats.models) }
                     }
                     HeatCard(stats: model.stats)
+                    MinigolfCard(store: DashboardController.shared.store)
                     HistoryCard(model: model)
                 }
             }
@@ -693,5 +694,107 @@ final class SettingsController {
         }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+    }
+}
+
+// MARK: - mini golf
+
+/// The mini golf's figures, best games and achievements. Before it is unlocked, only a hint and
+/// the achievements, greyed out.
+struct MinigolfCard: View {
+    let store: TaskStore?
+
+    var body: some View {
+        let sample = ProcessInfo.processInfo.environment["TASKETA_DEBUG_GOLF"] != nil
+        let stats = sample ? GolfStats.sample() : GolfStats.load()
+        let unlocked = sample || (store?.golfUnlocked ?? false)
+        let clicks = store?.dotClicks ?? 0
+        let bySlide = UserDefaults.standard.string(forKey: "golfUnlockedBy") == "scorrimento"
+        DashCard(title: "Minigolf") {
+            if !unlocked && stats.games.isEmpty {
+                HStack(spacing: 12) {
+                    Text("🔒").font(.system(size: 30))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Nel pallino verde di «in corso» si nasconde qualcosa.")
+                            .font(.system(size: 13, weight: .semibold))
+                        Text("Clic finora: \(clicks) di 101").font(.system(size: 11)).foregroundStyle(.secondary)
+                        ProgressView(value: min(1, Double(clicks) / 101)).frame(maxWidth: 260)
+                    }
+                }
+            } else {
+                HStack(spacing: 10) {
+                    stat("Partite", "\(stats.games.count)", "\(stats.shots) tiri")
+                    stat("Buche", "\(stats.holes)",
+                         stats.games.isEmpty ? "–" : "\(safeInt(Double(stats.holes) / Double(stats.games.count) * 100))% delle partite")
+                    stat("Serie", "\(stats.streak) di fila", "migliore \(stats.bestStreak)")
+                    stat("Record sponde", "\(stats.bestCushions)", "\(stats.totalCushions) sponde in tutto")
+                    stat("Punti", "\(stats.points)", "migliore partita \(stats.bestPoints)")
+                }
+                HStack(spacing: 10) {
+                    stat("Tiri per buca", stats.shotsPerHole.map { decimal($0) } ?? "–", "par 3")
+                    stat("Quasi buche", "\(stats.nearMisses)", "😱 a un soffio")
+                    stat("Buca più veloce", stats.fastestHole.map { clock($0) } ?? "–", "dal primo tiro")
+                    stat("Sfida di oggi", stats.challengeDoneToday ? "✅ vinta" : "📅 da fare",
+                         "\(GolfChallenge.of().text), \(stats.challengeStreak) \(stats.challengeStreak == 1 ? "giorno" : "giorni") di fila")
+                }
+                HStack(alignment: .top, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Buche per par").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                        Chart(stats.parCounts, id: \.label) { row in
+                            BarMark(x: .value("Par", row.label), y: .value("Buche", row.count))
+                                .foregroundStyle(Pace.green.gradient)
+                                .cornerRadius(4)
+                        }
+                        .frame(height: 150)
+                    }
+                    .frame(maxWidth: .infinity)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Le migliori partite").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                        if stats.bestGames.isEmpty {
+                            Text("Ancora nessuna buca.").font(.system(size: 12)).foregroundStyle(.secondary)
+                        }
+                        ForEach(Array(stats.bestGames.enumerated()), id: \.offset) { i, game in
+                            HStack(spacing: 8) {
+                                Text(["🥇", "🥈", "🥉", "4.", "5."][i]).frame(width: 22)
+                                Text(GolfPar.label(shots: game.shots)).font(.system(size: 12, weight: .semibold))
+                                Text("\(game.shots) \(game.shots == 1 ? "tiro" : "tiri"), \(game.cushions) \(game.cushions == 1 ? "sponda" : "sponde")")
+                                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                                Spacer()
+                                Text("\(game.points) punti").font(.timer(12, .bold))
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            Text("Traguardi").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], spacing: 8) {
+                ForEach(stats.achievements(dotClicks: clicks, unlocked: unlocked, unlockedBySlide: bySlide)) { a in
+                    HStack(spacing: 8) {
+                        Text(a.earned ? a.emoji : "❔").font(.system(size: 20)).grayscale(a.earned ? 0 : 1)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(a.title).font(.system(size: 12, weight: .semibold))
+                            Text(a.how).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(8)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(a.earned ? Outcome.exact.palette[0].opacity(0.14) : Color.primary.opacity(0.04)))
+                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(a.earned ? Outcome.exact.palette[0].opacity(0.6) : Color.primary.opacity(0.08), lineWidth: 0.8))
+                    .opacity(a.earned ? 1 : 0.6)
+                }
+            }
+        }
+    }
+
+    private func stat(_ label: String, _ value: String, _ sub: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.system(size: 11)).foregroundStyle(.secondary)
+            Text(value).font(.system(size: 20, weight: .bold, design: .rounded).monospacedDigit())
+            Text(sub).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(2)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
     }
 }

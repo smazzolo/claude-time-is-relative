@@ -191,7 +191,17 @@ final class GolfGame: ObservableObject {
     @Published private(set) var shots = 0
     /// Cushions of the shot that went in.
     @Published private(set) var sunkCushions = 0
+    /// What the last game was worth (par, points, streak, records), for the sticker.
+    @Published private(set) var result: GolfResult?
+    /// The ball just brushed the hole: "Uuuh!".
+    @Published private(set) var nearMissAt: Double?
+    /// Record, streak and challenge, shown while playing (read when a game starts and ends).
+    @Published private(set) var board = GolfBoard()
     var size: CGSize = .zero
+    private var gameStart: Double?
+    private var totalCushions = 0
+    private var nearMisses = 0
+    private var nearMissThisShot = false
     private var timer: Timer?
     private var lastTick: CFTimeInterval = 0
     private var giveUp: DispatchWorkItem?
@@ -202,6 +212,10 @@ final class GolfGame: ObservableObject {
             hole = start
             ball = GolfBall(position: start, velocity: .zero)
             shots = 0
+            gameStart = Date().timeIntervalSince1970
+            totalCushions = 0
+            nearMisses = 0
+            board = GolfBoard(GolfStats.load())
         }
         guard let b = ball, b.velocity == .zero, sunkAt == nil else { return }
         giveUp?.cancel()
@@ -223,6 +237,7 @@ final class GolfGame: ObservableObject {
         b.cushions = 0
         ball = b
         shots += 1
+        nearMissThisShot = false
         NSSound(named: "Tink")?.play()
         lastTick = CACurrentMediaTime()
         timer?.invalidate()
@@ -236,12 +251,15 @@ final class GolfGame: ObservableObject {
         let dt = CGFloat(min(0.05, now - lastTick))
         lastTick = now
         guard var b = ball, let hole, size.width > 0 else { return stop() }
+        let from = b.position
         if Golf.advance(&b, dt: dt, size: size, hole: hole) {
             b.position = hole
             b.velocity = .zero
             ball = b
             stop()
+            totalCushions += b.cushions
             sunkCushions = b.cushions
+            result = finish(sunk: true, cushions: b.cushions)
             sunkAt = Date().timeIntervalSince1970
             let level = min(3, b.cushions)
             JohnCena.cheer(level: level)
@@ -251,10 +269,26 @@ final class GolfGame: ObservableObject {
             return
         }
         ball = b
+        // A pass close to the hole that did not drop: once a shot.
+        if b.leftHole, !nearMissThisShot, Golf.distance(from: hole, toSegment: from, b.position) < Golf.holeRadius * 2.2 {
+            nearMissThisShot = true
+            nearMisses += 1
+            let at = Date().timeIntervalSince1970
+            nearMissAt = at
+            NSSound(named: "Basso")?.play()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.3) { [weak self] in
+                if self?.nearMissAt == at { self?.nearMissAt = nil }
+            }
+        }
         if b.velocity == .zero {
             stop()
-            // Left alone for a minute and a half, the ball goes back to being the dot.
-            let work = DispatchWorkItem { [weak self] in self?.reset() }
+            totalCushions += b.cushions
+            // Left alone for a minute and a half, the ball goes back to being the dot: the game is
+            // lost (and so is the streak).
+            let work = DispatchWorkItem { [weak self] in
+                _ = self?.finish(sunk: false, cushions: 0)
+                self?.reset()
+            }
             giveUp = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 90, execute: work)
         }
@@ -265,9 +299,24 @@ final class GolfGame: ObservableObject {
         timer = nil
     }
 
+    /// Writes the game in the history.
+    private func finish(sunk: Bool, cushions: Int) -> GolfResult? {
+        guard let start = gameStart, shots > 0 else { return nil }
+        gameStart = nil
+        var stats = GolfStats.load()
+        let r = stats.finish(start: start, end: Date().timeIntervalSince1970, shots: shots, sunk: sunk,
+                             cushions: cushions, totalCushions: totalCushions, nearMisses: nearMisses)
+        stats.save()
+        board = GolfBoard(stats)
+        return r
+    }
+
     func reset() {
         stop()
         giveUp?.cancel()
+        result = nil
+        nearMissAt = nil
+        gameStart = nil
         ball = nil
         hole = nil
         aim = nil
@@ -277,6 +326,23 @@ final class GolfGame: ObservableObject {
     }
 
     deinit { timer?.invalidate() }
+}
+
+/// What the player sees while playing: the record, the streak, the challenge of the day.
+struct GolfBoard: Equatable {
+    var record = 0
+    var streak = 0
+    var challenge = GolfChallenge.of().text
+    var challengeDone = false
+
+    init() {}
+
+    init(_ stats: GolfStats) {
+        record = stats.bestCushions
+        streak = stats.streak
+        challenge = GolfChallenge.of().text
+        challengeDone = stats.challengeDoneToday
+    }
 }
 
 private struct GolfKey: EnvironmentKey {
@@ -315,13 +381,44 @@ struct GolfLayer: View {
                         .position(ball.position)
                         .help("Tira e lascia")
                 }
+                if game.ball != nil, game.sunkAt == nil {
+                    boardView
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                        .padding(.bottom, 2)
+                        .allowsHitTesting(false)
+                }
+                if game.nearMissAt != nil, let hole = game.hole {
+                    Text("😱 Uuuh!")
+                        .font(.system(size: 13, weight: .heavy, design: .rounded))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(Color(nsColor: .windowBackgroundColor).opacity(0.9)))
+                        .position(x: hole.x, y: max(12, hole.y - 26))
+                        .transition(.scale.combined(with: .opacity))
+                        .allowsHitTesting(false)
+                }
                 if let sunk = game.sunkAt {
-                    HoleInOne(start: sunk, shots: game.shots, cushions: game.sunkCushions)
+                    HoleInOne(start: sunk, shots: game.shots, cushions: game.sunkCushions, result: game.result)
                 }
             }
             .onAppear { game.size = geo.size }
             .onChange(of: geo.size) { _, size in game.size = size }
         }
+    }
+
+    /// Record, streak and today's challenge, at the foot of the list while playing.
+    private var boardView: some View {
+        HStack(spacing: 10) {
+            Text("🏆 \(game.board.record) sponde")
+            Text("🔥 \(game.board.streak) di fila")
+            Text(game.board.challengeDone ? "📅 sfida vinta" : "📅 \(game.board.challenge)")
+                .lineLimit(1)
+        }
+        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .background(Capsule().fill(Color(nsColor: .windowBackgroundColor).opacity(0.88)))
     }
 
     private func draw(_ ctx: inout GraphicsContext) {
@@ -354,6 +451,18 @@ struct HoleInOne: View {
     let start: Double
     let shots: Int
     var cushions = 0
+    var result: GolfResult? = nil
+
+    /// Under the title: par, points, streak, and the news of the hole.
+    private var details: [String] {
+        guard let r = result else { return [] }
+        var line = ["\(r.par)", "+\(r.record.points) punti"]
+        if r.streak >= 2 { line.append("🔥 \(r.streak) di fila") }
+        var out = [line.joined(separator: "   ")]
+        if r.newCushionRecord { out.append("🏆 Nuovo record di sponde!") }
+        if r.challengeDone { out.append("📅 Sfida del giorno vinta!") }
+        return out
+    }
 
     static func duration(_ level: Int) -> Double { level >= 3 ? 5.5 : level >= 1 ? 4.2 : 3.3 }
 
@@ -393,8 +502,13 @@ struct HoleInOne: View {
                         }
                     }
                     let shake: Double = shakeAmount(t)
-                    Text(title)
-                        .font(.system(size: level >= 3 ? 21 : 17, weight: .black, design: .rounded))
+                    VStack(spacing: 2) {
+                        Text(title)
+                            .font(.system(size: level >= 3 ? 21 : 17, weight: .black, design: .rounded))
+                        ForEach(details, id: \.self) { line in
+                            Text(line).font(.system(size: 11, weight: .bold, design: .rounded)).foregroundStyle(.secondary)
+                        }
+                    }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 6)
                         .background(Capsule().fill(Color(nsColor: .windowBackgroundColor).opacity(0.92)))

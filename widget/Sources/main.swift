@@ -285,6 +285,21 @@ enum SelfTest {
         check(!Golf.advance(&tee, dt: 0.1, size: CGSize(width: 300, height: 100), hole: CGPoint(x: 60, y: 50)),
               "not in the hole before leaving it")
 
+        // The mini golf's history: points, streaks, records, par.
+        var golf = GolfStats()
+        let ace = golf.finish(start: 0, end: 5, shots: 1, sunk: true, cushions: 0, totalCushions: 0, nearMisses: 0)
+        check(ace.record.points == 200 && ace.par == "Ace" && ace.streak == 1, "ace: \(ace.record.points) \(ace.par)")
+        let bank = golf.finish(start: 10, end: 30, shots: 2, sunk: true, cushions: 3, totalCushions: 4, nearMisses: 1)
+        check(bank.record.points == 275 && bank.newCushionRecord && bank.streak == 2, "bank shot: \(bank.record.points)")
+        _ = golf.finish(start: 40, end: 99, shots: 5, sunk: false, cushions: 0, totalCushions: 2, nearMisses: 2)
+        check(golf.streak == 0 && golf.bestStreak == 2 && golf.holes == 2 && golf.bestCushions == 3, "golf streaks")
+        check(golf.nearMisses == 3 && golf.totalCushions == 6 && golf.shots == 8, "golf totals")
+        check(golf.parCounts.map(\.count) == [1, 1, 0, 0, 0], "golf par counts")
+        let earned = Set(golf.achievements(dotClicks: 70, unlocked: true, unlockedBySlide: false).filter(\.earned).map(\.id))
+        check(earned == ["curious", "nice", "unlocked", "first", "ace", "bank", "billiard"], "achievements: \(earned.sorted())")
+        check(GolfChallenge.ace.isMet(by: ace.record, streak: 1) && !GolfChallenge.twoShots.isMet(by: ace.record, streak: 1),
+              "challenge of the day")
+
         // The dots of the easter egg bounce off the walls and stay inside.
         check(bounce(5, 10) == 5 && bounce(15, 10) == 5 && bounce(25, 10) == 5 && bounce(-3, 10) == 3, "bounce")
         check((0..<500).allSatisfy { let b = bounce(Double($0) * 7.3 - 900, 40); return b >= 0 && b <= 40 }, "bounce stays inside")

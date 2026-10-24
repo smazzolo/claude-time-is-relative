@@ -567,14 +567,27 @@ final class TaskStore: ObservableObject {
         if dotClicks == 8 { count = 1 }
         if dotClicks == 69 { count = 69 }
         if dotClicks >= 101 && !golfUnlocked {
-            golfUnlocked = true
-            count = 101
-            JohnCena.cheer(level: 1)
+            unlockGolf(by: "clic")
+            return
         } else if count != nil {
             NSSound(named: count == 69 ? "Hero" : "Pop")?.play()
         }
         guard let count else { return }
         let burst = DotBurst(count: count, start: Date().timeIntervalSince1970)
+        dotBurst = burst
+        DispatchQueue.main.asyncAfter(deadline: .now() + burst.duration + 0.3) { [weak self] in
+            if self?.dotBurst == burst { self?.dotBurst = nil }
+        }
+    }
+
+    /// The mini golf opens for good: 101 dots and the cheer. By "clic" (the 101st) or "scorrimento"
+    /// (the dot slid to the end of "corso").
+    func unlockGolf(by way: String) {
+        guard !golfUnlocked else { return }
+        golfUnlocked = true
+        if !demo { UserDefaults.standard.set(way, forKey: "golfUnlockedBy") }
+        JohnCena.cheer(level: 1)
+        let burst = DotBurst(count: 101, start: Date().timeIntervalSince1970)
         dotBurst = burst
         DispatchQueue.main.asyncAfter(deadline: .now() + burst.duration + 0.3) { [weak self] in
             if self?.dotBurst == burst { self?.dotBurst = nil }
