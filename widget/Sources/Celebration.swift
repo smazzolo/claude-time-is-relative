@@ -103,7 +103,8 @@ struct FlashView: View {
 struct DotBurst: Equatable {
     let count: Int
     let start: Double
-    static let duration: Double = 5
+    /// The single dot of the 8th click flies a while longer.
+    var duration: Double { count == 1 ? 8 : 5 }
 }
 
 struct DotBurstView: View {
@@ -112,9 +113,9 @@ struct DotBurstView: View {
     var body: some View {
         TimelineView(.animation) { timeline in
             let t = timeline.date.timeIntervalSince1970 - burst.start
-            if t >= 0 && t < DotBurst.duration {
+            if t >= 0 && t < burst.duration {
                 Canvas { ctx, size in drawDots(&ctx, size: size, t: t) }
-                    .opacity(min(1, (DotBurst.duration - t) / 0.6))
+                    .opacity(min(1, (burst.duration - t) / 0.6))
             }
         }
         .allowsHitTesting(false)

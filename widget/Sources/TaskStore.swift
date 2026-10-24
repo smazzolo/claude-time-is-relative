@@ -267,7 +267,10 @@ final class TaskStore: ObservableObject {
     /// The short panel blinks when a task finishes or starts waiting for you.
     @Published private(set) var flash: Flash?
     /// The easter egg of the dot next to "in corso": clicks so far, and the dots flying.
-    @Published private(set) var dotClicks = 0
+    /// Kept across restarts: getting to 101 can take more than one sitting.
+    @Published private(set) var dotClicks: Int {
+        didSet { if !demo { UserDefaults.standard.set(dotClicks, forKey: "dotClicks") } }
+    }
     /// Mini golf on the dot, unlocked for good at its 101st click (see Golf.swift).
     @Published var golfUnlocked: Bool {
         didSet { if !demo { UserDefaults.standard.set(golfUnlocked, forKey: "golfUnlocked") } }
@@ -320,6 +323,7 @@ final class TaskStore: ObservableObject {
         self.showAutomated = UserDefaults.standard.bool(forKey: "showAutomated")
         self.hidePrompts = UserDefaults.standard.bool(forKey: "hidePrompts")
         self.compact = UserDefaults.standard.bool(forKey: "panelCompact")
+        self.dotClicks = UserDefaults.standard.integer(forKey: "dotClicks")
         self.golfUnlocked = UserDefaults.standard.bool(forKey: "golfUnlocked")
             || ProcessInfo.processInfo.environment["TASKETA_DEBUG_GOLF"] != nil
         let cutoff = Date().timeIntervalSince1970 - 24 * 3600
@@ -334,6 +338,7 @@ final class TaskStore: ObservableObject {
         self.showAutomated = false
         self.hidePrompts = false
         self.compact = false
+        self.dotClicks = 0
         self.golfUnlocked = false
         self.dismissed = []
         self.items = demoItems
@@ -552,20 +557,26 @@ final class TaskStore: ObservableObject {
         }
     }
 
-    /// A click on the dot: faster at every click, off it goes at the 10th, 69 of them at the 69th,
-    /// and at the 101st 101 of them and the mini golf, for good.
-    func tapDot() {
-        dotClicks += 1
-        guard dotClicks == 10 || dotClicks == 69 || dotClicks == 101 else { return }
-        let burst = DotBurst(count: dotClicks == 10 ? 1 : dotClicks, start: Date().timeIntervalSince1970)
-        dotBurst = burst
-        if dotClicks == 101 {
+    /// A click on the dot (held: how long it was pressed): a jolt and a sound every time; one dot
+    /// flies off at the 8th, 69 at the 69th, and from the 101st on (once) 101 of them and the mini
+    /// golf, for good.
+    func tapDot(held: Double = 0) {
+        dotClicks = min(dotClicks + 1, 9999)
+        DotSound.shared.click(count: dotClicks, held: held)
+        var count: Int?
+        if dotClicks == 8 { count = 1 }
+        if dotClicks == 69 { count = 69 }
+        if dotClicks >= 101 && !golfUnlocked {
             golfUnlocked = true
+            count = 101
             JohnCena.cheer(level: 1)
-        } else {
-            NSSound(named: burst.count == 69 ? "Hero" : "Pop")?.play()
+        } else if count != nil {
+            NSSound(named: count == 69 ? "Hero" : "Pop")?.play()
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + DotBurst.duration + 0.3) { [weak self] in
+        guard let count else { return }
+        let burst = DotBurst(count: count, start: Date().timeIntervalSince1970)
+        dotBurst = burst
+        DispatchQueue.main.asyncAfter(deadline: .now() + burst.duration + 0.3) { [weak self] in
             if self?.dotBurst == burst { self?.dotBurst = nil }
         }
     }

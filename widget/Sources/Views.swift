@@ -141,7 +141,7 @@ struct Stripes: View {
 struct StateBadge: View {
     let item: TaskItem
     var dotClicks = 0
-    var onDot: (() -> Void)? = nil
+    var onDot: ((Double) -> Void)? = nil
     @Environment(\.golf) private var golf
 
     var body: some View {
@@ -150,28 +150,8 @@ struct StateBadge: View {
             case .waiting:
                 Label("ti aspetta", systemImage: "hand.raised.fill").foregroundStyle(Color.orange)
             case .running:
-                // The dot is an easter egg: it pulses faster at every click (see TaskStore.tapDot).
-                let badge = HStack(spacing: 3) {
-                    Image(systemName: "circle.fill").imageScale(.small)
-                        .symbolEffect(.pulse, options: .repeating.speed(min(6, 1 + Double(dotClicks) / 3)), isActive: dotClicks > 0)
-                        .symbolEffect(.bounce, value: dotClicks)
-                    Text("in corso")
-                }
-                .foregroundStyle(Color.green)
-                if let onDot, let golf {
-                    // Mini golf unlocked: hold and pull the dot like a slingshot.
-                    badge.contentShape(Rectangle())
-                        .onTapGesture(perform: onDot)
-                        .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .named("golf"))
-                            .onChanged { golf.pull(from: $0.startLocation, to: $0.location) }
-                            .onEnded { _ in golf.release() })
-                        .reportsClickFrame()
-                        .help("Tienimi premuto e tira, come una fionda")
-                } else if let onDot {
-                    badge.contentShape(Rectangle()).onTapGesture(perform: onDot).reportsClickFrame()
-                } else {
-                    badge
-                }
+                // The dot is an easter egg (see DotFeedback.swift and TaskStore.tapDot).
+                RunningDot(dotClicks: dotClicks, onDot: onDot, golf: golf)
             case .background:
                 Label("in background", systemImage: "hourglass").foregroundStyle(Color.secondary)
             case .stale:
@@ -262,7 +242,7 @@ struct TaskRow: View {
     var hidePrompts = false
     var onClose: (() -> Void)? = nil
     var dotClicks = 0
-    var onDot: (() -> Void)? = nil
+    var onDot: ((Double) -> Void)? = nil
 
     var body: some View {
         let elapsed = item.elapsed(at: now)
@@ -395,7 +375,7 @@ struct GroupView: View {
         VStack(alignment: .leading, spacing: 7) {
             TaskRow(item: group.main, now: store.now, hidePrompts: store.hidePrompts,
                     onClose: group.closable ? close : nil, dotClicks: store.dotClicks,
-                    onDot: { store.tapDot() })
+                    onDot: { store.tapDot(held: $0) })
                 .overlay {
                     if let celebration = store.celebrations[group.main.key] {
                         CelebrationView(celebration: celebration).padding(-6)
