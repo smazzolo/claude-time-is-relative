@@ -1,54 +1,39 @@
-# Yako v2
+# Yako
 
-Aggiunte del 24 ottobre 2026, sopra Yako v1 (tag `yako-v2`).
+La versione di task-eta usata da Starcks: branch `starcks`, partita dal commit `2fa316e` dell'originale (24 ottobre 2026). Il motore delle stime è quello di Dino, toccato solo per renderlo più veloce (`task_eta.py`, `guess_category`). Tutto il resto riguarda il widget (`widget/`).
 
-- **Dashboard.** Una finestra con la storia di tutti i task dell'indice di task-eta:
-  - in cima, task, ore, stime azzeccate e serie migliore;
-  - gli esiti con i timbri e stima contro tempo reale (scala logaritmica);
-  - ore per giorno, tempo per progetto e per modello;
-  - la mappa di giorni e orari;
-  - lo storico con la ricerca e il link alla chat.
+## Versioni
 
-  Si sceglie il periodo: 7 giorni, 30 giorni o tutto. Si apre col doppio clic sull'intestazione del pannello o della tendina, dalla rotellina e dal menu TaskETA (⌘D). Legge l'indice solo quando la apri e lo libera quando la chiudi.
-- **Impostazioni** in una finestra loro, dal menu TaskETA (⌘,), dalla rotellina e dalla dashboard. Il menu ha anche Modifica (copia e incolla) e Finestra.
-- **Il pannello scorre** con trackpad e rotella e mostra tutte le sessioni dell'ultima ora. Non c'è più "Altri 5".
-- **Pannello corto.** Un clic sull'intestazione lo riduce a "▶ in corso  ✓ fatti" (più la manina se un task ti aspetta), senza tempi; un altro clic lo riapre. Lampeggia di verde quando un task finisce e di arancio quando Claude ti aspetta.
-- **La festa anche nella barra dei menu.** Per qualche secondo il box diventa il timbro dell'esito ("🤌 Dai che ci siamo  stima centrata"), perché l'animazione nella riga si vede solo con la lista a vista.
-- **Easter egg.** Il pallino di "in corso" è cliccabile e pulsa più veloce a ogni clic. Al 10° schizza e rimbalza per tutto il box; al 69° partono 69 pallini.
-- **Minigolf** (v2.1). Al 101° clic sul pallino partono 101 pallini, la voce del Mac dice "Oh yeah! John Cena!" e il minigolf si sblocca per sempre.
-  - Tieni premuto il pallino e tira, come una fionda: la linea di tiro è verde, gialla o rossa secondo la potenza.
-  - Quando lasci, la pallina parte, rimbalza sui bordi della lista e rallenta. Dove c'era il pallino resta una buca con la bandierina.
-  - Se la pallina ripassa sulla buca: fuochi d'artificio su tutta la lista, "⛳ Hole in one!" (o "Buca in N") e di nuovo John Cena.
-  - Se no, si ferma e la ritiri da lì. Lasciata ferma per un minuto e mezzo torna a essere il pallino.
-- **Tiri di sponda** (v2.2). Ogni rimbalzo sui bordi in un tiro è una sponda, e più sponde prima della buca fanno più festa.
-  - Buca diretta: fuochi, "⛳ Hole in one!", fanfara breve e "Oh yeah! John Cena!" cantato dalla voce Good News.
-  - 1–2 sponde: "⛳ Di sponda!" / "⛳ 2 sponde!", due ondate di fuochi, 30 pallini, fanfara più lunga e Superstar che canta "Oh yeah! Oh yeah!".
-  - 3 o più sponde: "🔥 3 SPONDE! 🔥" che trema, tre ondate di fuochi, coriandoli, 101 pallini, la fanfara grande e tre "Oh yeah!" con la risata di Jester.
-  - La fanfara è un arpeggio generico creato dall'app. L'audio vero di John Cena non è incluso perché è protetto da copyright. Puoi però mettere un tuo `john-cena.mp3` (o m4a, wav, aiff) in `~/.claude/task-eta/sounds`: si sente al posto delle voci, due volte con 3 sponde. Nelle impostazioni ci sono "Cartella dei suoni" e "Prova l'esultanza".
-- **Vetro "regular" per il pannello:** più luminoso. Il "clear" sembrava spento.
+| Tag | Cosa porta |
+|---|---|
+| `yako-v2.3` | Widget per iPhone. Il pallino conta ogni clic e lo ricorda, sussulta, mostra il numero e suona; tappe a 8, 69 e 101, oppure lo sblocco a scorrimento. Il minigolf diventa un gioco: par, punti, serie, quasi-buche, sfida del giorno, traguardi, e una sezione nella dashboard |
+| `yako-v2.2` | Tiri di sponda; esultanza più euforica (fanfara, voci cantate, audio tuo) |
+| `yako-v2.1` | Minigolf dietro il pallino di "in corso" |
+| `yako-v2` | Dashboard, finestra delle impostazioni, pannello che scorre e pannello corto, festa nella barra dei menu, primo easter egg |
+| `yako-v1` | Interfaccia in italiano, barra dei menu, animazioni di fine task, avvisi, prestazioni |
 
-# Yako v1
+## Pannello e tendina
 
-La versione di task-eta usata da Starcks, sul branch `starcks`, partita dal commit `2fa316e` dell'originale (24 ottobre 2026). Il motore delle stime è quello di Dino, toccato solo per renderlo più veloce. Tutto il resto riguarda il widget (`widget/`).
-
-## Il widget
-
-**Interfaccia**
 - In italiano: "in corso", "ti aspetta", "fatto", "stima", "reale".
 - Una riga per sessione. Le richieste precedenti si aprono con un clic e sono unite da una linea.
-- Sforamento scritto chiaro ("+10 min oltre la stima (×6)", su una pillola leggibile) e righe diagonali sulla parte della barra oltre la stima.
-- Barre sfumate con un riflesso in alto. I trattini della stima non tagliano più il testo.
-- Pannello sulla scrivania in Liquid Glass trasparente (macOS 26), appena velato.
-- Clic sul titolo: apre la chat nell'app Claude (`claude://code/continue?session=local_…`).
+- Lo sforamento è scritto chiaro ("+10 min oltre la stima (×6)", su una pillola leggibile) e la parte della barra oltre la stima ha righe diagonali.
+- Le barre sono sfumate, con un riflesso in alto. I trattini della stima non tagliano il testo.
+- Il pannello sulla scrivania è in Liquid Glass "regular" (macOS 26): luminoso come i widget di sistema (v2; il "clear" della v1 sembrava spento).
+- Il pannello scorre con trackpad e rotella e mostra tutte le sessioni dell'ultima ora (v2).
+- **Pannello corto** (v2): un clic sull'intestazione lo riduce a "▶ in corso  ✓ fatti", senza tempi, più la manina se un task ti aspetta. Lampeggia di verde quando un task finisce e di arancio quando Claude ti aspetta. Un altro clic lo riapre.
+- Il clic sul titolo di una riga apre la chat nell'app Claude (`claude://code/continue?session=local_…`).
 - "fatto" toglie dalla lista una sessione finita, con un suono.
-- Impostazioni dietro la rotellina, in tre gruppi: dove vederli, avvisi, privacy.
+- La tendina si apre anche lasciando il puntatore sul simbolo nella barra dei menu, si richiude quando ti allontani e scorre.
 
-**Barra dei menu**
-- Un box colorato con prompt in corso, prompt finiti nell'ultima ora e il tempo di quello che dura di più: "▶ 3  ✓ 2  ⏱ 12m04s".
+## Barra dei menu
+
+- Un box colorato con i prompt in corso, quelli finiti nell'ultima ora e il tempo di quello che dura di più: "▶ 3  ✓ 2  ⏱ 12m04s".
 - Il colore segue il prompt più lungo: verde in tempo, arancio oltre la stima, rosso oltre la forbice, grigio quando non gira niente. Una manina arancio quando un task ti aspetta.
-- La tendina si apre anche lasciando il puntatore sul simbolo, si richiude quando ti allontani e scorre.
+- Quando un task finisce, per qualche secondo il box diventa il timbro dell'esito, nei suoi colori (v2). È l'unico posto sempre a vista.
 
-**Animazioni di fine task** (3,5 secondi nella riga, solo il timbro con "Riduci movimento")
+## Animazioni di fine task
+
+Durano 3,5 secondi nella riga. Con "Riduci movimento" resta solo il timbro.
 
 | Esito | Animazione | Timbro |
 |---|---|---|
@@ -57,37 +42,117 @@ La versione di task-eta usata da Starcks, sul branch `starcks`, partita dal comm
 | dentro la forbice | coriandoli | 🎉 GG |
 | oltre la forbice | fiamme dal fondo | 🔥 This is fine, con di lato 🦖 Dino Gay |
 
-**Avvisi**
-- Quando un task finisce (con l'emoji dell'esito) e quando Claude ti aspetta. Si sceglie se riceverli con il widget a vista (la base), sempre o mai.
-- macOS rifiuta le notifiche di sistema a un'app firmata ad hoc, com'è questa quando la compili sul Mac. Per questo l'app mostra le sue: un riquadro di vetro in alto a destra che con un clic apre la chat. Usa quelle di macOS solo se le sono permesse.
+## Avvisi
 
-**Bug corretto**
-- Una sessione cancellata nell'app restava "in corso" all'infinito e faceva correre il tempo. Ora un task il cui transcript non esiste più sparisce dalla lista dopo due minuti.
+- Arrivano quando un task finisce (con l'emoji dell'esito) e quando Claude ti aspetta. Si sceglie se riceverli con il widget a vista (la base), sempre o mai.
+- macOS rifiuta le notifiche di sistema a un'app firmata ad hoc, com'è questa quando la compili sul Mac. Per questo l'app mostra le sue: un riquadro di vetro in alto a destra, che con un clic apre la chat. Usa quelle di macOS solo se le sono permesse.
+
+## Dashboard (v2)
+
+- Una finestra con la storia di tutti i task dell'indice di task-eta:
+  - in cima task, ore, stime azzeccate e serie migliore;
+  - gli esiti con i timbri;
+  - stima contro tempo reale, in scala logaritmica;
+  - ore per giorno, tempo per progetto e per modello;
+  - la mappa di giorni e orari;
+  - lo storico, con la ricerca e il link alla chat;
+  - il minigolf (v2.3). Prima dello sblocco c'è solo un indizio, con i clic fatti su 101. Dopo, ci sono partite, buche, serie, record di sponde, punti, tiri per buca, quasi-buche, buca più veloce, la sfida di oggi, le buche per par, le 5 migliori partite e i traguardi.
+- Il periodo si sceglie: 7 giorni, 30 giorni o tutto.
+- Si apre con il doppio clic sull'intestazione del pannello o della tendina, dalla rotellina e dal menu TaskETA (⌘D).
+- Legge l'indice solo quando la apri e lo libera quando la chiudi.
+
+## Impostazioni
+
+- Le trovi dietro la rotellina della tendina e in una finestra loro (v2), dal menu TaskETA (⌘,) e dalla dashboard.
+- Gruppi: dove vederli, avvisi, privacy, iPhone, sistema.
+- Il menu TaskETA ha anche Modifica (copia e incolla) e Finestra.
+
+## Widget per iPhone (v2.3)
+
+- Impostazioni > iPhone accende un piccolo server sul Mac: porta 8765, spento di base. Risponde solo a `GET /status`, solo a chi è su una delle reti del Mac e solo con il codice.
+- Il widget è uno script di Scriptable (`widget/iphone/TaskETA.js`) per tutte le misure: Home piccolo, medio e grande; blocco schermo rotondo, rettangolare e in riga.
+- Fuori dalla Wi-Fi mostra gli ultimi dati in grigio. Nel blocco schermo c'è la cartella al posto del prompt.
+- I pulsanti:
+  - "Copia lo script" lo mette negli appunti con indirizzo e codice già dentro;
+  - "Mettilo in Scriptable" lo salva in iCloud Drive > Scriptable;
+  - "Nuovo codice" chiude fuori gli script vecchi.
+- Per vederlo solo mentre programmi: una Full immersione con la sua schermata di blocco e la sua pagina Home.
+
+## Easter egg: il pallino e il minigolf
+
+**Il pallino di "in corso"** (v2, rivisto in v2.3)
+- Ogni pressione conta, anche i clic velocissimi, e il conteggio resta quando l'app si riavvia.
+- Mentre lo premi si schiaccia. A ogni clic sussulta, sempre più forte verso il 101, e mostra sopra il numero del clic.
+- Suona a ogni clic: un "plop" breve se lo tocchi, un "boing" se lo tieni premuto. La nota sale di circa due ottave fino al 101.
+- All'8° clic un pallino schizza e rimbalza per tutto il box per 8 secondi. Al 69° ne partono 69.
+- Al 101° clic, o al primo dopo, se l'hai superato: 101 pallini, "Oh yeah! John Cena!" e il minigolf si sblocca per sempre.
+- L'altra strada (v2.3): tieni premuto il pallino e trascinalo lungo "in corso", fino alla fine di "corso". Il pallino ti segue, e arrivato in fondo il minigolf si sblocca con la stessa festa. Se lasci prima, torna al suo posto.
+
+**Il minigolf** (v2.1)
+- Tieni premuto il pallino e tira, come una fionda: la linea di tiro è verde, gialla o rossa secondo la potenza.
+- Quando lasci, la pallina parte nella direzione opposta, rimbalza sui bordi della lista e rallenta. Dove c'era il pallino resta una buca con la bandierina ⛳.
+- Se ci ripassa sopra, è buca. Se no si ferma, e la ritiri da lì. Lasciata ferma per un minuto e mezzo torna a essere il pallino.
+
+**Il gioco** (v2.3)
+- Ogni buca ha par 3: al primo tiro è un Ace, poi Birdie, Par, Bogey e Doppio bogey.
+- Punti: 100 per una buca, 50 in più per ogni sponda, il doppio con l'Ace, e 25 per ogni buca della serie che la precede.
+- La serie conta le buche di fila. Una partita lasciata a metà (la pallina ferma per un minuto e mezzo) la azzera.
+- "😱 Uuuh!" e un suono quando la pallina sfiora la buca senza entrarci: sono le quasi-buche.
+- La sfida del giorno cambia ogni giorno: almeno 2 sponde, 2 tiri esatti, hole in one, 1 sponda esatta, buca in meno di 10 secondi o 3 buche di fila. Anche le sfide hanno la loro serie di giorni.
+- Mentre giochi, in fondo alla lista c'è "🏆 record di sponde  🔥 serie  📅 sfida". Sulla festa della buca compaiono par, punti e serie, più "🏆 Nuovo record di sponde!" e "📅 Sfida del giorno vinta!" quando capita.
+- Traguardi: Curioso, Nice, Sbloccato, Scorciatoia, Prima buca, Ace, Di sponda, Biliardo, Serie da 3, Quasi!, Mille, Sfida del giorno, Tre giorni.
+- Tutto resta nelle preferenze dell'app (le ultime 500 partite); niente esce dal Mac.
+
+**Tiri di sponda** (v2.2): ogni rimbalzo in un tiro è una sponda, e più sponde fai, più è grande la festa.
+
+| Sponde | Festa | Esultanza |
+|---|---|---|
+| 0 | fuochi, "⛳ Hole in one!" (o "Buca in N") | fanfara breve, "Oh yeah! John Cena!" cantato (voce Good News) |
+| 1–2 | due ondate di fuochi, 30 pallini, "⛳ Di sponda!" / "⛳ 2 sponde!" | fanfara più lunga, "Oh yeah! Oh yeah!" cantato (Superstar) e "John Cena!" |
+| 3+ | tre ondate di fuochi, coriandoli, 101 pallini, "🔥 3 SPONDE! 🔥" che trema | fanfara grande con accordo finale, tre "Oh yeah!" e la risata di Jester |
+
+La fanfara è un arpeggio generico creato dall'app. L'audio vero di John Cena non è incluso perché è protetto da copyright, ma puoi mettere un tuo `john-cena.mp3` (o `.m4a`, `.wav`, `.aiff`, `.caf`) in `~/.claude/task-eta/sounds`: si sente al posto delle voci, due volte con 3 sponde. Nelle impostazioni ci sono "Cartella dei suoni" e "Prova l'esultanza".
 
 ## Prestazioni
 
 Misure fatte su un Mac con macOS 26.4:
 
-| | prima | Yako v1 |
+| | prima | Yako |
 |---|---|---|
 | CPU del widget, a riposo | 2–7,7% | 0,0–0,2% |
 | Memoria del widget | ~27 MB | ~20–30 MB |
 | Hook a ogni prompt | 0,17 s | ~0,13 s |
 
-- La tendina chiusa non si ricalcola più. Il pannello nascosto o coperto da finestre va in pausa su una copia ferma della lista.
-- Il pannello si ridimensiona solo quando cambia davvero il contenuto, non a ogni secondo.
+- La tendina chiusa non si ricalcola. Il pannello nascosto o coperto da finestre va in pausa su una copia ferma della lista, e le partite di minigolf restano.
+- Il pannello si ridimensiona solo quando cambia davvero il contenuto.
 - L'orologio batte ogni secondo solo se un task è in corso, altrimenti ogni 15 secondi.
 - I file live e le sessioni dell'app si rileggono solo se sono cambiati. Le icone della barra dei menu si creano una volta sola.
-- Nell'hook, `guess_category` cerca le parole chiave in un insieme di prefissi invece di scorrere ogni parola: stesse categorie su tutti i task dell'indice, 4 volte più veloce.
+- Animazioni, fisica del minigolf e motore audio girano solo mentre servono.
+- Nell'hook, `guess_category` cerca le parole chiave in un insieme di prefissi invece di scorrere ogni parola: 4 volte più veloce, con le stesse categorie su tutti i task dell'indice.
 
-## Compilare e provare
+## Bug corretti
+
+- Una sessione cancellata nell'app restava "in corso" all'infinito e faceva correre il tempo. Ora un task il cui transcript non esiste più sparisce dalla lista dopo due minuti.
+- I clic veloci sul pallino andavano persi (macOS li tratta come doppi e tripli clic) e il conteggio ripartiva a ogni riavvio.
+
+## Compilare, installare, provare
 
 ```bash
 ./widget/build.sh
 ./widget/build/TaskETA.app/Contents/MacOS/TaskETA --selftest
-./widget/build/TaskETA.app/Contents/MacOS/TaskETA --snapshot panel.png --dark --celebrate
+python3 -m unittest discover -s tests
 ```
 
-Per installarla, copia `widget/build/TaskETA.app` in `~/Applications` (dopo aver chiuso quella in esecuzione) e aprila.
+Per installarla, chiudi la TaskETA in esecuzione, copia `widget/build/TaskETA.app` in `~/Applications` e aprila.
 
-Interruttori per i test: `TASKETA_DEBUG_REGULAR=1` (icona nel Dock, così gli strumenti che vedono solo le app normali possono fotografarla), `TASKETA_DEBUG_CELEBRATE=1` (le quattro animazioni ogni 5 secondi), `TASKETA_DEBUG_TOAST=1` (un avviso di ogni tipo all'avvio).
+**Anteprime**, con `TaskETA.app/Contents/MacOS/TaskETA`:
+- `--snapshot file.png [--dark]` disegna il pannello. Con `--demo` usa task di esempio; con `--celebrate` mostra le quattro animazioni; con `--burst` i 69 pallini; con `--compact` il pannello corto; con `--holeinone N` la festa di una buca con N sponde.
+- `--dashboard-snapshot file.png [--dark]` disegna la dashboard con l'indice vero.
+- `--cheer N` fa sentire l'esultanza di una buca con N sponde (0–3).
+
+**Interruttori per l'app in esecuzione**:
+- `TASKETA_DEBUG_REGULAR=1`: icona nel Dock, così gli strumenti che vedono solo le app normali possono fotografarla.
+- `TASKETA_DEBUG_CELEBRATE=1`: le quattro animazioni ogni 5 secondi.
+- `TASKETA_DEBUG_TOAST=1`: un avviso di ogni tipo all'avvio.
+- `TASKETA_DEBUG_GOLF=1`: minigolf sbloccato senza salvarlo, e partite di esempio nella dashboard.
+- `TASKETA_DEBUG_DIR=cartella`: scrive lo stato e le catture lì, 4 volte al secondo.

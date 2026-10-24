@@ -20,6 +20,8 @@ Install it with `install.py` (it asks), or by hand:
 | `Sources/Notifier.swift` | announcements when a task finishes or waits for you (with the widget in view, always or never): macOS notifications when allowed, else the app's own, since macOS refuses them to an app signed ad hoc; the link to a session's chat (`claude://code/continue?session=local_…`) |
 | `Sources/Dashboard.swift` | the dashboard window (history from task-eta's index, Swift Charts) and the settings window |
 | `Sources/Golf.swift` | the mini golf hidden behind the "in corso" dot (slingshot, bounces, hole), unlocked at its 101st click |
+| `Sources/GolfStats.swift` | the mini golf's history and game layer: par, points, streaks, challenge of the day, achievements |
+| `Sources/DotFeedback.swift` | the "in corso" dot: every press counted, its jolt, count and sound, the slide to unlock |
 | `Sources/Celebration.swift` | the few seconds of animation on a row that has just finished, one per outcome: fireworks on the estimate, a rocket under the range, confetti within it, flames past it |
 | `Sources/main.swift` | start-up, snapshots, demo data |
 
