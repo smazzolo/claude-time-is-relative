@@ -20,6 +20,10 @@ struct GolfRules: Equatable {
     /// (the back nine: the ball drops anyway, the cushions off cost points).
     var holeCushions = 0
     var exactHole = false
+    /// The day's twist (GolfDay), and on a windy day its wind: a direction and its strength, a
+    /// share of the ball's speed added each second, so it curves the shot and still lets it stop.
+    var day: GolfDay = .classico
+    var wind: CGVector = .zero
 
     /// The fastest launch: the strong club shoots longer.
     var maxSpeed: CGFloat { strongClub ? 2100 : 1500 }
@@ -36,6 +40,15 @@ struct GolfRules: Equatable {
         return max(45, maxSpeed * x * x)
     }
 
+    /// The launch of a pull (`dx, dy`: from the pointer to the ball): away from the pointer, towards
+    /// it on the upside-down day; nil for a press without a pull.
+    func launch(dx: CGFloat, dy: CGFloat) -> CGVector? {
+        let pull = hypot(dx, dy)
+        guard pull > GolfRules.minPull else { return nil }
+        let speed = launchSpeed(pull: pull) * (day == .contrario ? -1 : 1)
+        return CGVector(dx: dx / pull * speed, dy: dy / pull * speed)
+    }
+
     /// A ball still rolling slowly, under a fifth of its shot's speed and under 80 points a second,
     /// can be caught and pulled again from where it is.
     static func catchable(speed: CGFloat, shot: CGFloat) -> Bool { speed <= min(shot * 0.2, 80) }
@@ -49,17 +62,22 @@ struct GolfRules: Equatable {
         }
     }
 
+    /// The rainbow day's ball is bouncier.
     var restitution: CGFloat {
+        let course: CGFloat
         switch field {
-        case .prato: return 0.8
-        case .ghiaccio: return 0.9
-        case .biliardo: return 0.92
+        case .prato: course = 0.8
+        case .ghiaccio: course = 0.9
+        case .biliardo: course = 0.92
         }
+        return day == .arcobaleno ? min(0.97, course + 0.12) : course
     }
 
     /// Under this speed (points a second) the ball stops.
     var stopSpeed: CGFloat { field == .ghiaccio ? 5 : 12 }
-    var holeRadius: CGFloat { field == .biliardo ? 11 : 14 }
+    var holeRadius: CGFloat { (field == .biliardo ? 11 : 14) * (day == .bucaXXL ? 1.6 : 1) }
+    /// The magnet day: a hole pulls in the ball that has left it and rolls within this reach.
+    var magnetReach: CGFloat { day == .calamita ? 64 : 0 }
     /// On the ice a ball faster than this jumps over the hole.
     var captureSpeed: CGFloat? { field == .ghiaccio ? 900 : nil }
     /// What the course asks for: the hole's cushions, at least 1 on the billiards.
@@ -116,7 +134,10 @@ struct GolfRules: Equatable {
         let debug = ProcessInfo.processInfo.environment["TASKETA_DEBUG_FIELD"].flatMap { name in
             CampoMinigolf.allCases.first { id($0) == name }
         }
-        return GolfRules(field: debug ?? pick(open: engine.fields, chosen: defaults.string(forKey: key)), strongClub: engine.isOn(.strongClub))
+        var rules = GolfRules(field: debug ?? pick(open: engine.fields, chosen: defaults.string(forKey: key)), strongClub: engine.isOn(.strongClub))
+        rules.day = GolfDay.debug ?? GolfDay.of()
+        if rules.day == .vento { rules.wind = GolfDay.wind().vector }
+        return rules
     }
 
     /// TASKETA_DEBUG_COMBO=N plays as if the combo were N (6: two obstacles), to try them.
@@ -216,6 +237,19 @@ extension Golf {
                 ball.cushions += 1
             }
         }
+        // The day's wind curves the shot, more the faster the ball, so it still stops.
+        if rules.wind != .zero {
+            v = CGVector(dx: v.dx + rules.wind.dx * speed * dt, dy: v.dy + rules.wind.dy * speed * dt)
+        }
+        // The magnet day: a hole pulls in a ball that has left it, harder the closer.
+        if rules.magnetReach > 0, wasAway {
+            for h in holes {
+                let dx = h.x - p.x, dy = h.y - p.y, d = hypot(dx, dy)
+                guard d > 1, d < rules.magnetReach else { continue }
+                let pull = 900 * (1 - d / rules.magnetReach) * dt
+                v = CGVector(dx: v.dx + dx / d * pull, dy: v.dy + dy / d * pull)
+            }
+        }
         let keep = pow(rules.friction, dt)
         v = CGVector(dx: v.dx * keep, dy: v.dy * keep)
         if hypot(v.dx, v.dy) < rules.stopSpeed { v = .zero }
@@ -225,6 +259,100 @@ extension Golf {
         guard wasAway, ball.cushions >= rules.cushionsNeeded, speed <= (rules.captureSpeed ?? .infinity) else { return nil }
         return holes.first { distance(from: $0, toSegment: from, p) < rules.holeRadius }
     }
+}
+
+extension Golf {
+    /// The way a shot would go under these rules, as far as its `bounces`-th bounce and a little
+    /// past it, its stop or the hole: the aim's line with its bounces. The same physics, run only
+    /// while aiming.
+    static func path(_ ball: GolfBall, size: CGSize, holes: [CGPoint], rules: GolfRules,
+                     bounces: Int = 2) -> (points: [CGPoint], bounces: [CGPoint], sunk: Bool) {
+        var b = ball
+        b.cushions = 0
+        var points = [b.position], hits: [CGPoint] = []
+        var past = 0
+        for _ in 0..<720 {
+            let before = b.cushions
+            if let hole = advance(&b, dt: 1.0 / 120, size: size, holes: holes, rules: rules) {
+                points.append(hole)
+                return (points, hits, true)
+            }
+            points.append(b.position)
+            if b.cushions > before { hits.append(b.position) }
+            if hits.count >= bounces { past += 1 }
+            if past > 12 || b.velocity == .zero { break }
+        }
+        return (points, hits, false)
+    }
+}
+
+// MARK: - the day
+
+/// The day's twist on the mini golf: one a day, the same all day, drawn from the day itself (not
+/// the challenge's draw). Read when a game starts, like the course, so nothing runs at rest.
+/// TASKETA_DEBUG_DAY=vento (or another name) plays that day.
+enum GolfDay: String, CaseIterable {
+    case classico, arcobaleno, vento, calamita, bucaXXL = "buca-xxl", contrario, caddie
+
+    var emoji: String {
+        switch self {
+        case .classico: return "⛳"
+        case .arcobaleno: return "🌈"
+        case .vento: return "🌬️"
+        case .calamita: return "🧲"
+        case .bucaXXL: return "🕳️"
+        case .contrario: return "🔄"
+        case .caddie: return "📐"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .classico: return "Giorno classico"
+        case .arcobaleno: return "Pallina arcobaleno"
+        case .vento: return "Giorno di vento"
+        case .calamita: return "Buca calamita"
+        case .bucaXXL: return "Buca XXL"
+        case .contrario: return "Fionda al contrario"
+        case .caddie: return "Mira del caddie"
+        }
+    }
+
+    /// What it does, in a few words (the wind with its arrow).
+    func how(_ date: Date = Date()) -> String {
+        switch self {
+        case .classico: return "il minigolf di sempre, niente sorprese"
+        case .arcobaleno: return "la pallina cambia colore, saltella, lascia la scia e rimbalza di più"
+        case .vento: return "il vento soffia verso \(GolfDay.wind(date).arrow) e curva i tiri"
+        case .calamita: return "la buca attira la pallina che le passa vicino"
+        case .bucaXXL: return "la buca è più grande del solito"
+        case .contrario: return "la pallina parte verso dove tiri, non dalla parte opposta"
+        case .caddie: return "mentre tiri vedi dove va la pallina, fino al secondo rimbalzo"
+        }
+    }
+
+    /// The strip's mark: the emoji, with the wind's arrow on a windy day.
+    func mark(_ date: Date = Date()) -> String { self == .vento ? "\(emoji) \(GolfDay.wind(date).arrow)" : emoji }
+
+    private static func draw(_ date: Date) -> GolfSeeded {
+        let day = Calendar.current.ordinality(of: .day, in: .era, for: date) ?? 0
+        return GolfSeeded(state: UInt64(day) &* 0xA24B_AED4_963E_E407 &+ 77)
+    }
+
+    static func of(_ date: Date = Date()) -> GolfDay {
+        var random = draw(date)
+        return allCases[Int(random.next() % UInt64(allCases.count))]
+    }
+
+    /// A windy day's wind: one of the 8 directions, the same all day, a share of the speed a second.
+    static func wind(_ date: Date = Date()) -> (vector: CGVector, arrow: String) {
+        var random = draw(date)
+        _ = random.next()
+        let i = Int(random.next() % 8), angle = CGFloat(i) * .pi / 4, strength: CGFloat = 0.4
+        return (CGVector(dx: cos(angle) * strength, dy: sin(angle) * strength), ["→", "↘", "↓", "↙", "←", "↖", "↑", "↗"][i])
+    }
+
+    static let debug = ProcessInfo.processInfo.environment["TASKETA_DEBUG_DAY"].flatMap { GolfDay(rawValue: $0) }
 }
 
 // MARK: - the obstacles
@@ -319,6 +447,42 @@ enum GolfRulesTest {
         // A ball rolling slowly can be caught, a fast one cannot.
         check(GolfRules.catchable(speed: 60, shot: 1500) && !GolfRules.catchable(speed: 200, shot: 1500)
               && GolfRules.catchable(speed: 15, shot: 100) && !GolfRules.catchable(speed: 30, shot: 100), "catching a rolling ball")
+
+        // The days: one a day, the same all day, every kind within a few months, the wind one of 8.
+        let today = Date(timeIntervalSince1970: 1_793_000_000)
+        let kinds = Set((0..<120).map { GolfDay.of(today.addingTimeInterval(Double($0) * 86400)) })
+        check(GolfDay.of(today) == GolfDay.of(today.addingTimeInterval(60)) && kinds.count == GolfDay.allCases.count, "days: \(kinds.count)")
+        check(["→", "↘", "↓", "↙", "←", "↖", "↑", "↗"].contains(GolfDay.wind(today).arrow)
+              && abs(hypot(GolfDay.wind(today).vector.dx, GolfDay.wind(today).vector.dy) - 0.4) < 0.001, "the day's wind")
+        // The rainbow ball bounces more, the XXL hole is bigger, the upside-down sling shoots towards the pull.
+        check(GolfRules(day: .arcobaleno).restitution > lawn.restitution && GolfRules(day: .bucaXXL).holeRadius > 22
+              && GolfRules(day: .contrario).launch(dx: 100, dy: 0).map { $0.dx < 0 } == true
+              && lawn.launch(dx: 100, dy: 0).map { $0.dx > 0 } == true && lawn.launch(dx: 3, dy: 0) == nil, "the days' numbers")
+        // The wind curves a shot and still lets it stop.
+        var blown = GolfBall(position: CGPoint(x: 10, y: 500), velocity: CGVector(dx: 600, dy: 0), leftHole: true)
+        var steps = 0
+        while blown.velocity != .zero && steps < 20_000 {
+            _ = Golf.advance(&blown, dt: 1.0 / 60, size: CGSize(width: 100_000, height: 1000), holes: [], rules: GolfRules(wind: CGVector(dx: 0, dy: 0.4)))
+            steps += 1
+        }
+        check(blown.velocity == .zero && blown.position.y > 540, "the wind curves the shot: \(blown.position), \(steps) steps")
+        // The magnet hole pulls in a ball passing 30 points from it; on a plain day it rolls on.
+        func passBy(_ rules: GolfRules) -> Bool {
+            var ball = GolfBall(position: CGPoint(x: 20, y: 50), velocity: CGVector(dx: 150, dy: 0), leftHole: true)
+            for _ in 0..<600 {
+                if Golf.advance(&ball, dt: 1.0 / 60, size: CGSize(width: 3000, height: 200), holes: [CGPoint(x: 120, y: 80)], rules: rules) != nil { return true }
+                if ball.velocity == .zero { return false }
+            }
+            return false
+        }
+        check(passBy(GolfRules(day: .calamita)) && !passBy(lawn), "the magnet hole")
+        // The aim's line: off the right edge and back into the hole, one bounce on the way; or up to two.
+        let rebound = Golf.path(GolfBall(position: CGPoint(x: 100, y: 100), velocity: CGVector(dx: 500, dy: 0)),
+                             size: CGSize(width: 300, height: 200), holes: [CGPoint(x: 100, y: 100)], rules: lawn)
+        check(rebound.sunk && rebound.bounces.count == 1 && (rebound.bounces.first?.x ?? 0) > 280, "aim: back into the hole \(rebound.bounces)")
+        let long = Golf.path(GolfBall(position: CGPoint(x: 100, y: 100), velocity: CGVector(dx: 1400, dy: 700), leftHole: true),
+                             size: CGSize(width: 300, height: 200), holes: [], rules: lawn)
+        check(!long.sunk && long.bounces.count == 2, "aim: two bounces \(long.bounces.count)")
 
         // The same shot rolls farther on the ice than on the lawn, and stops later.
         func roll(_ rules: GolfRules) -> (distance: CGFloat, steps: Int) {

@@ -229,6 +229,8 @@ final class GolfGame: ObservableObject {
     private var dotStillHeld = false
     /// The launch speed of the last shot: under a fifth of it the ball can be caught.
     private var shotSpeed: CGFloat = 0
+    /// The rainbow day's trail behind the ball (GolfDay.arcobaleno), the last 18 points.
+    @Published private(set) var trail: [CGPoint] = []
     /// The game's way on the list, for the heat map in the dashboard (GolfTrace.swift).
     private var trace = GolfTraceRecorder()
 
@@ -287,16 +289,16 @@ final class GolfGame: ObservableObject {
         }
         guard var b = ball, let a = aim else { return }
         aim = nil
-        let dx = a.from.x - a.to.x, dy = a.from.y - a.to.y, pull = hypot(dx, dy)
-        guard pull > GolfRules.minPull else {
+        guard let v = rules.launch(dx: a.from.x - a.to.x, dy: a.from.y - a.to.y) else {
             // A press without a pull: the dot goes back in its place; a ball elsewhere stays.
             if shots == 0, b.position == hole { reset() } else { waitForShot() }
             return
         }
-        shotSpeed = rules.launchSpeed(pull: pull)
-        b.velocity = CGVector(dx: dx / pull * shotSpeed, dy: dy / pull * shotSpeed)
+        shotSpeed = hypot(v.dx, v.dy)
+        b.velocity = v
         b.cushions = 0
         ball = b
+        trail = []
         trace.shot(from: b.position)
         shots += 1
         nearMissThisShot = false
@@ -335,6 +337,10 @@ final class GolfGame: ObservableObject {
         }
         ball = b
         trace.sample(b.position, last: b.velocity == .zero)
+        // The rainbow day's trail: the last points of the way, one every other step.
+        if rules.day == .arcobaleno, trail.last.map({ hypot($0.x - b.position.x, $0.y - b.position.y) > 7 }) ?? true {
+            trail = Array((trail + [b.position]).suffix(18))
+        }
         // A pass close to the hole that did not drop: once a shot, and not the shot leaving it.
         if wasAway, !nearMissThisShot,
            targets.contains(where: { Golf.distance(from: $0, toSegment: from, b.position) < rules.holeRadius * 2.2 }) {
@@ -439,6 +445,16 @@ final class GolfGame: ObservableObject {
         rules.obstacles = [] // the next game places its own
         roundHole = nil
         dotStillHeld = false
+        trail = []
+    }
+
+    /// Where the shot being aimed would go, up to its second bounce: the aim's line, when the
+    /// "Mira con i rimbalzi" of the strip's menu is on.
+    func aimPath() -> (points: [CGPoint], bounces: [CGPoint], sunk: Bool)? {
+        guard let a = aim, var b = ball, size.width > 0,
+              let v = rules.launch(dx: a.from.x - a.to.x, dy: a.from.y - a.to.y) else { return nil }
+        b.velocity = v
+        return Golf.path(b, size: size, holes: targets, rules: rules)
     }
 
     deinit { timer?.invalidate() }
@@ -485,6 +501,7 @@ struct GolfBoardSlot: View {
     /// The pointer on the line: shown in full only then.
     @State private var boardHover = false
     @AppStorage("golfBoard") private var boardPlace = "basso"
+    @AppStorage(GolfLayer.aimKey) private var aimBounces = false
 
     var body: some View {
         if game.ball != nil, game.sunkAt == nil, boardPlace == slot || (slot == "basso" && boardPlace == "via") {
@@ -534,6 +551,11 @@ struct GolfBoardSlot: View {
     private func strip(_ level: Int) -> some View {
         let whole = level < 3, short = level >= 2
         return HStack(spacing: 10) {
+            // The day's twist in an emoji, with what it does on the pointer and in the ⋯ menu.
+            if game.rules.day != .classico {
+                Text(game.rules.day.mark()).fixedSize()
+                    .help("\(game.rules.day.title): \(game.rules.day.how())")
+            }
             // The course and the club: a click picks the course of the next game.
             Button { game.switchField() } label: {
                 Text(game.nextField.map { "\(game.rules.label) → \(GolfRules.short($0))" } ?? game.rules.label)
@@ -571,7 +593,10 @@ struct GolfBoardSlot: View {
     /// The line's ⋯: to the top or the foot of the list, hidden, or back again; and the challenge.
     private var boardMenu: some View {
         Menu {
+            Text("\(game.rules.day.emoji) Oggi: \(game.rules.day.title.lowercased()), \(game.rules.day.how())")
             Text(game.board.challengeDone ? "📅 Sfida del giorno vinta" : "📅 Sfida del giorno: \(game.board.challenge)")
+            Divider()
+            Toggle("Mira con i rimbalzi, tutti i giorni", isOn: $aimBounces)
             Divider()
             switch boardPlace {
             case "alto":
@@ -601,7 +626,33 @@ struct GolfBoardSlot: View {
 struct GolfLayer: View {
     @ObservedObject var game: GolfGame
     @State private var classicHover = false
+    /// The aim's line shows the bounces every day, not only on the caddie's (the strip's ⋯ menu).
+    @AppStorage(GolfLayer.aimKey) private var aimBounces = false
     @Environment(\.colorScheme) private var scheme
+
+    static let aimKey = "golfAimBounces"
+
+    /// The ball; on the rainbow day a spinning rainbow, turned by where it rolls (no clock).
+    @ViewBuilder private func face(_ ball: GolfBall, rainbow: Bool) -> some View {
+        if rainbow {
+            Circle()
+                .fill(AngularGradient(colors: [.red, .orange, .yellow, .green, .blue, .purple, .red], center: .center))
+                .rotationEffect(.degrees(Double(ball.position.x + ball.position.y) * 3))
+                .overlay(Circle().fill(RadialGradient(colors: [.white.opacity(0.75), .clear], center: UnitPoint(x: 0.35, y: 0.3),
+                                                      startRadius: 0, endRadius: Golf.radius)))
+        } else {
+            Circle()
+                .fill(RadialGradient(colors: game.rules.ball(CampoStyle(scheme)),
+                                     center: UnitPoint(x: 0.35, y: 0.3), startRadius: 0, endRadius: Golf.radius * 1.4))
+        }
+    }
+
+    /// How high the rainbow ball hops: with the way it rolls, lower as it slows, still at rest.
+    static func hop(_ ball: GolfBall, rainbow: Bool) -> CGFloat {
+        guard rainbow, ball.velocity != .zero else { return 0 }
+        let speed = hypot(ball.velocity.dx, ball.velocity.dy)
+        return abs(sin((ball.position.x + ball.position.y) / 16)) * 7 * min(1, speed / 250)
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -609,11 +660,11 @@ struct GolfLayer: View {
                 Canvas { ctx, size in draw(&ctx, size: size) }
                     .allowsHitTesting(false)
                 if let ball = game.ball, game.sunkAt == nil {
-                    Circle()
-                        .fill(RadialGradient(colors: game.rules.ball(CampoStyle(scheme)),
-                                             center: UnitPoint(x: 0.35, y: 0.3), startRadius: 0, endRadius: Golf.radius * 1.4))
+                    let rainbow = game.rules.day == .arcobaleno
+                    face(ball, rainbow: rainbow)
                         .frame(width: Golf.radius * 2, height: Golf.radius * 2)
-                        .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
+                        .shadow(color: .black.opacity(rainbow ? 0 : 0.3), radius: 2, y: 1) // the hop draws its own
+                        .offset(y: -GolfLayer.hop(ball, rainbow: rainbow))
                         .frame(width: 30, height: 30)
                         .contentShape(Circle())
                         .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .named("golf"))
@@ -691,6 +742,7 @@ struct GolfLayer: View {
             tag("\(playing.exact ? ball.cushions : min(ball.cushions, need))/\(need)", at: CGPoint(x: ball.position.x, y: ball.position.y - 15),
                 in: &ctx, size: size, done: playing.exact ? ball.cushions == need : ball.cushions >= need, over: playing.exact && ball.cushions > need)
         }
+        drawDay(&ctx, size: size)
         guard let aim = game.aim else { return }
         // The band, from the ball to the pointer, and where the shot goes.
         var band = Path()
@@ -699,11 +751,54 @@ struct GolfLayer: View {
         ctx.stroke(band, with: .color(.secondary.opacity(0.8)), style: StrokeStyle(lineWidth: 2, lineCap: .round))
         let dx = aim.from.x - aim.to.x, dy = aim.from.y - aim.to.y
         let power = rules.launchSpeed(pull: hypot(dx, dy)) / rules.maxSpeed
+        let color = power > 0.75 ? Pace.red.color : power > 0.4 ? Pace.yellow.color : Pace.green.color
+        if aimBounces || rules.day == .caddie, let path = game.aimPath(), path.points.count > 1 {
+            // Where the ball would go, bounces and all, up to the second: fainter the farther.
+            let n = path.points.count
+            for i in stride(from: 2, to: n, by: 2) {
+                var piece = Path()
+                piece.move(to: path.points[i - 2])
+                piece.addLine(to: path.points[i])
+                ctx.stroke(piece, with: .color(color.opacity(0.95 - 0.65 * Double(i) / Double(n))),
+                           style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: [4, 4]))
+            }
+            for hit in path.bounces {
+                ctx.stroke(Path(ellipseIn: CGRect(x: hit.x - 4, y: hit.y - 4, width: 8, height: 8)), with: .color(color), lineWidth: 1.5)
+            }
+            if path.sunk, let end = path.points.last {
+                ctx.stroke(Path(ellipseIn: CGRect(x: end.x - 7, y: end.y - 7, width: 14, height: 14)), with: .color(Pace.green.color), lineWidth: 2)
+            }
+            return
+        }
+        let sign: CGFloat = rules.day == .contrario ? -1 : 1
         var shot = Path()
         shot.move(to: aim.from)
-        shot.addLine(to: CGPoint(x: aim.from.x + dx * 1.2, y: aim.from.y + dy * 1.2))
-        let color = power > 0.75 ? Pace.red.color : power > 0.4 ? Pace.yellow.color : Pace.green.color
+        shot.addLine(to: CGPoint(x: aim.from.x + sign * dx * 1.2, y: aim.from.y + sign * dy * 1.2))
         ctx.stroke(shot, with: .color(color), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: [5, 5]))
+    }
+
+    /// The rainbow day's marks: the trail and the shadow of the hop under the ball. Drawn with the
+    /// rest, so only while the ball moves something changes.
+    private func drawDay(_ ctx: inout GraphicsContext, size: CGSize) {
+        guard game.hole != nil else { return }
+        let rules = game.rules
+        if rules.day == .arcobaleno, let ball = game.ball {
+            let way = game.trail + [ball.position], n = way.count
+            for i in 1..<max(1, n) {
+                var piece = Path()
+                piece.move(to: way[i - 1])
+                piece.addLine(to: way[i])
+                let share = Double(i) / Double(n)
+                ctx.stroke(piece, with: .color(Color(hue: (Double(i) / 18).truncatingRemainder(dividingBy: 1), saturation: 0.85, brightness: 1)
+                    .opacity(0.15 + 0.6 * share)), style: StrokeStyle(lineWidth: 1.5 + 3 * share, lineCap: .round))
+            }
+            let hop = GolfLayer.hop(ball, rainbow: true)
+            if hop > 0 {
+                let w = Golf.radius * (2 - hop / 14)
+                ctx.fill(Path(ellipseIn: CGRect(x: ball.position.x - w / 2, y: ball.position.y + Golf.radius - 3, width: w, height: 4)),
+                         with: .color(.black.opacity(0.25)))
+            }
+        }
     }
 
     /// A small label on a pale capsule, readable over the rows; green once its goal is reached.
