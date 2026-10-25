@@ -6,7 +6,7 @@ La versione di task-eta usata da Starcks: branch `starcks`, partita dal commit `
 
 | Tag | Cosa porta |
 |---|---|
-| `yako-v2.8.1` (branch `notte-2.8.1`, da unire) | La miniera, seconda passata: il livello è il piccone (legno, pietra, ferro, oro, diamante) e Claude si valuta da solo, scrive cosa ha trovato a fine risposta e chiede l'upgrade quando è pronto; un'insegna sotto ogni oggetto; «Come si fa un diamante» con i tuoi numeri; il perché di ogni colpo; il tocco di velluto; il filone; Herobrine |
+| `yako-v2.8.1` | Avvisi con una ✕ per chiuderli e uno solo per sessione. La miniera, seconda passata: il livello è il piccone (legno, pietra, ferro, oro, diamante) e Claude si valuta da solo, scrive cosa ha trovato a fine risposta e chiede l'upgrade quando è pronto; un'insegna sotto ogni oggetto; «Come si fa un diamante» con i tuoi numeri; il perché di ogni colpo; il tocco di velluto; il filone; Herobrine |
 | `yako-v2.8` | La miniera in stile Minecraft è il mood di partenza: dieci oggetti, cinque buoni dal diamante (stima entro il 5%) al carbone e cinque negativi dalla ragnatela alla carne marcia, blocchi da 9 diamanti al posto dei punti, ultimi 16 colpi e da che parte sbagliano le stime, il Faro di Surry acceso da una settimana all'80% di stime buone. Il minerale trovato compare a fine task nella riga, nella barra dei menu e nella Touch Bar. Minigolf resta come mood extra. Il minigolf: ostacoli, giro del giorno da 18 buche, tiri leggeri, palla ripresa mentre rallenta, striscia da spostare o nascondere, card nuova nello stile del campo. Il pallino: le sorprese tornano a ogni raffica |
 | `yako-v2.7` | Dashboard a widget da spostare e ridimensionare, prima i dati, esiti in parole semplici, statistiche inutili («Doomscrolling evitato»), sigle e loghi dei progetti. Il gioco a livelli: «Il campo» in Analytics, poteri, minigolf con mazza forte, ghiaccio e biliardo, e anche Claude gioca (una riga nell'hook). Mood del gioco a scelta (Minigolf o Gemme), card corta con i dettagli al passaggio. Widget iPhone solo con le sessioni in barre, stili applicati con un pulsante. Touch Bar che scorre oltre 4 sessioni. Clic al passaggio istantaneo |
 | `yako-v2.6` | Widget iPhone senza copia-incolla (lo script arriva da iCloud) e mai bloccato, col tempo prima di tutto nel blocco schermo, chiaro o scuro, e 3 stili da vincere. Analisi della settimana scritta da un agente esterno. TaskETA nella Touch Bar. Clic restando sopra con il puntatore. La riga del minigolf si accende solo passandoci sopra. Progetto del gioco a livelli in `docs/gioco-progressione.md` |
@@ -52,6 +52,7 @@ Durano 3,5 secondi nella riga. Con "Riduci movimento" resta solo il timbro.
 
 - Arrivano quando un task finisce (con l'emoji dell'esito) e quando Claude ti aspetta. Si sceglie se riceverli con il widget a vista (la base), sempre o mai.
 - macOS rifiuta le notifiche di sistema a un'app firmata ad hoc, com'è questa quando la compili sul Mac. Per questo l'app mostra le sue: un riquadro di vetro in alto a destra, che con un clic apre la chat. Usa quelle di macOS solo se le sono permesse.
+- Passandoci sopra compare una piccola ✕ che chiude l'avviso senza aprire la chat (v2.8.1). Una sessione ha un avviso solo: quello nuovo prende il posto del vecchio, così non se ne impilano cinque uguali.
 
 ## Dashboard (v2)
 
@@ -231,7 +232,7 @@ La fanfara è un arpeggio generico creato dall'app. L'audio vero di John Cena no
 
 ## La miniera, seconda passata (v2.8.1)
 
-Fatta di notte su richiesta di Nick, sul branch `notte-2.8.1`, con le idee di un consulente esterno (gioco e marketing).
+Fatta di notte su richiesta di Nick, con le idee di un consulente esterno (gioco e marketing), rivista da un revisore senior e unita il 25/10.
 
 - **Il piccone è il livello.** Si parte col piccone di legno; pietra al primo blocco di diamante, ferro al terzo, oro al primo Faro di Surry, diamante al terzo. Non si prende da solo:
   - **Claude si valuta da solo:** a fine risposta la riga ⏱ dice cosa ha trovato la sua stima («⏱ Actual time: ~2 min (likely 1 to 4 min: inside) · Smeraldo»);

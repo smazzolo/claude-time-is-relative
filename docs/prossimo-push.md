@@ -59,9 +59,9 @@ Chi riprende da qui trova tutto in questo file e nella memoria `task-eta-widget-
 
 Fuori dal repo, da non committare qui: le skill `tasketa-gioco` e `yako-touch` in `~/.claude/skills`, e il task programmato `tasketa-analisi-settimana`. La skill `yako-touch` ora mette, dove c'è un easter egg, "Per gli easter egg scrivi su Telegram a @yakonft". I suoi pacchetti per claude.ai vanno caricati a mano: `~/.claude/skills/_pacchetti-claude-ai/yako-touch.skill`.
 
-## La 2.8.1, sul branch `notte-2.8.1` (25/10 notte, non unita)
+## La 2.8.1 (25/10, unita in `starcks` e installata)
 
-Sopra `yako-v2.8`: piccone come livello, con Claude che si valuta e chiede l'upgrade (riga ⏱ e blocco del prompt, `task_eta.py piccone`); insegne; «Come si fa un diamante»; il perché del colpo; tocco di velluto; filone; Herobrine. Dettaglio in `YAKO.md`. Per provarla: `git switch notte-2.8.1`, `widget/build.sh`, installare. Attenzione: la cartella è anche l'hook dal vivo, quindi restare sul branch vuol dire usarla in tutte le sessioni.
+Sopra `yako-v2.8`: piccone come livello, con Claude che si valuta e chiede l'upgrade (riga ⏱ e blocco del prompt, `task_eta.py piccone`); insegne; «Come si fa un diamante»; il perché del colpo; tocco di velluto; filone; Herobrine. Dettaglio in `YAKO.md`. Unita in `starcks` la mattina del 25/10 (Nick: «usciamo tutti alla 2.8.1»), con in più la ✕ sugli avvisi e un avviso solo per sessione. Da caricare su `yako`: 07327f2, 778e316, v2.8, v2.8.1, solo con l'ok di Nick.
 
 ## La v2.8 (25/10 notte)
 

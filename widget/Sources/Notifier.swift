@@ -155,10 +155,12 @@ struct Toast {
     var url: URL?
 }
 
-/// One notification: an icon in the colour of what happened, the task and the times.
+/// One notification: an icon in the colour of what happened, the task and the times. With the
+/// pointer on it a small ✕ shows up: it closes the notification without opening the chat.
 struct ToastView: View {
     let toast: Toast
     let onClick: () -> Void
+    var onClose: () -> Void = {}
     @State private var hover = false
 
     var body: some View {
@@ -177,6 +179,19 @@ struct ToastView: View {
                             .font(.system(size: 10.5, weight: .medium))
                             .foregroundStyle(hover ? Color.primary : Color.secondary)
                     }
+                    Button(action: onClose) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(Color.secondary)
+                            .frame(width: 18, height: 18)
+                            .background(Circle().fill(Color.primary.opacity(0.08)))
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .opacity(hover ? 1 : 0)
+                    .allowsHitTesting(hover)
+                    .help("Chiudi la notifica")
+                    .accessibilityLabel("Chiudi la notifica")
                 }
                 Text(toast.subtitle).font(.system(size: 12)).lineLimit(1).truncationMode(.tail)
                 Text(toast.body)
@@ -196,12 +211,17 @@ struct ToastView: View {
 }
 
 /// Shows the app's own notifications in the top right corner, under the menu bar and above every
-/// window, one under the other. Each goes away after a few seconds, or on a click, which also
-/// opens the session's chat.
+/// window, one under the other. Each goes away after a few seconds, on its ✕, or on a click, which
+/// also opens the session's chat. One per session: a new one from the same chat takes the old one's place.
 final class ToastController {
     private var shown: [NSPanel] = []
+    /// The chat each notification opens, by panel: a session's new one replaces its old one.
+    private var chats: [ObjectIdentifier: String] = [:]
 
     func show(_ toast: Toast) {
+        if let chat = toast.url?.absoluteString {
+            for old in shown where chats[ObjectIdentifier(old)] == chat { close(old) }
+        }
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 340, height: 80),
                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
@@ -212,10 +232,12 @@ final class ToastController {
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
 
-        let host = FirstClickHostingView(rootView: ToastView(toast: toast) { [weak self, weak panel] in
+        let host = FirstClickHostingView(rootView: ToastView(toast: toast, onClick: { [weak self, weak panel] in
             openChat(toast.url)
             if let panel { self?.close(panel) }
-        })
+        }, onClose: { [weak self, weak panel] in
+            if let panel { self?.close(panel) }
+        }))
         let size = host.fittingSize
         host.frame = NSRect(origin: .zero, size: size)
         host.autoresizingMask = [.width, .height]
@@ -236,6 +258,7 @@ final class ToastController {
         }
         panel.setContentSize(size)
         shown.append(panel)
+        if let chat = toast.url?.absoluteString { chats[ObjectIdentifier(panel)] = chat }
         layout()
         panel.alphaValue = 0
         panel.orderFrontRegardless()
@@ -252,6 +275,7 @@ final class ToastController {
     private func close(_ panel: NSPanel) {
         guard shown.contains(panel) else { return }
         shown.removeAll { $0 === panel }
+        chats[ObjectIdentifier(panel)] = nil
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = 0.2
             panel.animator().alphaValue = 0
