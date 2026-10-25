@@ -774,6 +774,8 @@ struct GemsWidget: View {
     let stats: GemStats
     let mine: MineStats
     let size: WidgetSize
+    /// The mine's find clicked: the History on its tasks.
+    var onFind: ((Ore, Date?) -> Void)? = nil
     @Environment(\.colorScheme) private var scheme
     @AppStorage(GameMood.key) private var moodRaw = GameMood.fallback.rawValue
 
@@ -783,9 +785,9 @@ struct GemsWidget: View {
             if size.height < 2 {
                 MinieraStrip(stats: mine)
             } else if DashDebug.snapshot {
-                MinieraCard(stats: mine, gems: stats, wide: size.width >= 3)
+                MinieraCard(stats: mine, gems: stats, onFind: onFind, wide: size.width >= 3)
             } else {
-                ScrollView { MinieraCard(stats: mine, gems: stats, wide: size.width >= 3) }
+                ScrollView { MinieraCard(stats: mine, gems: stats, onFind: onFind, wide: size.width >= 3) }
             }
         } else if size.height >= 2 {
             CampoPlate(title: mood.cardTitle, subtitle: mood.cardSubtitle) {

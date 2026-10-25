@@ -388,7 +388,23 @@ struct MineStats {
         let start: Date
         var strokes = 0
         var good = 0
+        /// What was found, by kind, and how: the clean strokes (silk touch) and the good ones among them.
+        var ores: [Ore: Int] = [:]
+        var clean = 0
+        var cleanGood = 0
         var share: Double { strokes == 0 ? 0 : Double(good) / Double(strokes) }
+        var percent: Int { Int((share * 100).rounded(.down)) }
+        /// «19–25 ott».
+        var days: String {
+            let end = MineStats.calendar.date(byAdding: .day, value: 6, to: start) ?? start
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "it_IT")
+            f.dateFormat = "d MMM"
+            let d = DateFormatter()
+            d.dateFormat = "d"
+            let sameMonth = Calendar.current.component(.month, from: start) == Calendar.current.component(.month, from: end)
+            return (sameMonth ? d.string(from: start) : f.string(from: start)) + "–" + f.string(from: end)
+        }
         /// Il Faro di Surry: 80% good with at least 20 strokes (Nick: "il beacon è quando raggiungi l'80% per una settimana").
         var lit: Bool { strokes >= MineStats.beaconStrokes && share >= MineStats.beaconShare }
     }
@@ -412,9 +428,26 @@ struct MineStats {
             var w = out[start] ?? Week(start: start)
             w.strokes += 1
             if h.ore.isGood { w.good += 1 }
+            w.ores[h.ore, default: 0] += 1
+            if h.clean {
+                w.clean += 1
+                if h.ore.isGood { w.cleanGood += 1 }
+            }
             out[start] = w
         }
         return out.values.sorted { $0.start < $1.start }
+    }
+
+    /// The week before this one, if it had strokes.
+    var lastWeek: Week? {
+        let start = thisWeek.start
+        return weeks.last { $0.start < start }
+    }
+
+    /// The strokes of this week, oldest first: what the advice reads.
+    var weekHits: [Hit] {
+        let start = thisWeek.start.timeIntervalSince1970
+        return hits.filter { $0.end >= start }
     }
 
     /// This week so far.
@@ -435,8 +468,8 @@ struct MineStats {
 
     /// The last 16 strokes in words: how many good, and which way the misses go, with what to do.
     var advice: String {
-        let r = recent
-        guard !r.isEmpty else { return "Nessun colpo ancora: la prima stima di Claude apre la miniera." }
+        let r = weekHits
+        guard !r.isEmpty else { return hits.isEmpty ? "Nessun colpo ancora: la prima stima di Claude apre la miniera." : "Questa settimana nessun colpo ancora." }
         let good = r.filter(\.ore.isGood).count
         let dia = r.filter { $0.ore == .diamante }.count
         let head = "\(good) buoni su \(r.count)" + (dia == 0 ? "." : dia == 1 ? ", con 1 diamante." : ", con \(dia) diamanti.")
@@ -692,6 +725,8 @@ struct MinieraCard: View {
     let stats: MineStats
     /// For the iPhone's styles won with the golf's rules too.
     var gems = GemStats()
+    /// A find clicked: the History shows its tasks, in that week (nil: all of them).
+    var onFind: ((Ore, Date?) -> Void)? = nil
     /// Bumped by the button, so the card draws the new pickaxe at once.
     @State private var picked = 0
     /// The beacon beside the rest (a wide widget) or under it.
@@ -725,7 +760,8 @@ struct MinieraCard: View {
             }
             pickaxe
             crafting
-            recent
+            week
+            weeksBefore
             if let last = stats.hits.last {
                 MC.rich("Ultimo colpo: **\(last.ore.name)**. \(last.why)", 15).foregroundStyle(MC.ink).fixedSize(horizontal: false, vertical: true)
             }
@@ -802,13 +838,85 @@ struct MinieraCard: View {
         return "Filone: **\(now) di fila**. Record: \(best)."
     }
 
-    /// Silk touch in the last 16: how many, and how they went against the others.
+    /// This week: every find by kind, as stacks, the good share and the week before. A stack opens
+    /// the History on its tasks. The goal is a beacon a week: 80% good with at least 20 strokes.
+    private var week: some View {
+        let w = stats.thisWeek
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                MC.text("Questa settimana", 16, .medium).foregroundStyle(MC.ink)
+                MC.text(w.days, 13).foregroundStyle(MC.muted)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach([Array(Ore.allCases.prefix(5)), Array(Ore.allCases.suffix(5))], id: \.first) { row in
+                    HStack(spacing: 0) {
+                        ForEach(row, id: \.self) { ore in findSlot(ore, count: w.ores[ore] ?? 0, week: w.start) }
+                    }
+                }
+            }
+            MC.rich(weekLine(w), 15).foregroundStyle(MC.ink).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// A stack of one find in a week; a click opens the History on those tasks.
+    private func findSlot(_ ore: Ore, count: Int, week: Date?) -> some View {
+        MCSlot(size: 42, count: count) { OreIcon(ore: ore, size: 28).opacity(count > 0 ? 1 : 0.3) }
+            .contentShape(Rectangle())
+            .onTapGesture { if count > 0 { onFind?(ore, week) } }
+            .help(count > 0 ? "\(ore.name) (\(ore.sign.lowercased())): \(count) \(count == 1 ? "colpo" : "colpi"). Clic: i loro prompt nello Storico" : "\(ore.name): nessuno")
+    }
+
+    /// The good share against the week before, and what it means for the beacon.
+    private func weekLine(_ w: MineStats.Week) -> String {
+        guard w.strokes > 0 else { return "Nessun colpo ancora: la settimana parte col primo task con la stima." }
+        var line = "**\(w.percent)% buoni** su \(MineBeacon.strokes(w.strokes))"
+        if let before = stats.lastWeek, before.strokes > 0 {
+            let d = w.percent - before.percent
+            line += d == 0 ? ", come la settimana scorsa" : ", **\(d > 0 ? "+" : "−")\(abs(d)) punti** sulla settimana scorsa (\(before.percent)%)"
+        }
+        line += w.lit ? ". **Faro acceso.**" : ". Il faro si accende all'80%" + (w.strokes < MineStats.beaconStrokes ? ", con almeno \(MineStats.beaconStrokes) colpi." : ".")
+        return line
+    }
+
+    /// The weeks before, newest first: the good share, the beacon if lit, what was found most.
+    @ViewBuilder
+    private var weeksBefore: some View {
+        let before = Array(stats.weeks.filter { $0.start < stats.thisWeek.start }.reversed().prefix(6))
+        if before.isEmpty {
+            MC.text("Le settimane passate compaiono qui da lunedì: così vedi se le stime migliorano.", 13).foregroundStyle(MC.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                MC.text("Le settimane passate", 14, .medium).foregroundStyle(MC.ink)
+                ForEach(before, id: \.start) { w in
+                    HStack(spacing: 8) {
+                        MC.text(w.days, 13).foregroundStyle(MC.muted).frame(width: 96, alignment: .leading)
+                        MC.rich("**\(w.percent)%**", 14).foregroundStyle(MC.ink).frame(width: 44, alignment: .leading)
+                        if w.lit { MineIconImage(file: MineIcons.beacon, size: 16).help("Faro acceso") }
+                        ForEach(w.ores.sorted { $0.value > $1.value }.prefix(4).map(\.key), id: \.self) { ore in
+                            HStack(spacing: 2) {
+                                OreIcon(ore: ore, size: 16)
+                                MC.text("\(w.ores[ore] ?? 0)", 12).foregroundStyle(MC.ink)
+                            }
+                            .contentShape(Rectangle())
+                            .onTapGesture { onFind?(ore, w.start) }
+                            .help("\(ore.name): i loro prompt nello Storico")
+                        }
+                        Spacer(minLength: 0)
+                        MC.text(MineBeacon.strokes(w.strokes), 12).foregroundStyle(MC.muted)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Silk touch this week: how many, and how they went against the others.
     private var velvetLine: String {
-        let r = stats.recent
+        let r = stats.weekHits
         let c = r.filter(\.clean), others = r.filter { !$0.clean }
         guard !r.isEmpty else { return "Il **tocco di velluto** è un colpo con un turno solo e pochi strumenti." }
-        guard !c.isEmpty else { return "Nessun tocco di velluto negli ultimi \(r.count): **un turno solo e pochi strumenti**." }
-        return "**Tocco di velluto** in \(c.count) \(c.count == 1 ? "colpo" : "colpi") su \(r.count): \(c.filter(\.ore.isGood).count) buoni. Senza: \(others.filter(\.ore.isGood).count) buoni su \(others.count)."
+        guard !c.isEmpty else { return "Nessun tocco di velluto questa settimana: **un turno solo e pochi strumenti**." }
+        return "**Tocco di velluto** in \(c.count) \(c.count == 1 ? "colpo" : "colpi") su \(r.count) questa settimana: \(c.filter(\.ore.isGood).count) buoni. Senza: \(others.filter(\.ore.isGood).count) buoni su \(others.count)."
     }
 
     /// The last 16 strokes, two rows of 8.

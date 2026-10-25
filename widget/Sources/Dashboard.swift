@@ -251,6 +251,14 @@ final class DashboardModel: ObservableObject {
         }
     }
     @Published var query = ""
+    /// From the mine (Miniera.swift): the History shows only the tasks of one find, in one week or ever.
+    struct MineFilter: Equatable {
+        let ore: Ore
+        let week: Date?
+    }
+    @Published var mineFilter: MineFilter?
+    /// A widget to scroll to: the History, when a find is clicked.
+    @Published var jump: DashWidget?
     /// Rows of the history at most: the newest; a search finds the others.
     var historyLimit = 200
     let indexURL: URL
@@ -306,7 +314,17 @@ final class DashboardModel: ObservableObject {
 
     var history: [PastTask] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        let list = q.isEmpty ? inRange : inRange.filter { $0.prompt.lowercased().contains(q) || $0.project.lowercased().contains(q) }
+        var base = inRange
+        if let f = mineFilter {
+            // Any period: a find of last month is in the History too.
+            let cal = MineStats.calendar
+            base = all.filter { t in
+                guard let est = t.estimate, est > 0, Ore(real: t.real, estimate: est, range: t.range) == f.ore else { return false }
+                guard let week = f.week else { return true }
+                return cal.dateInterval(of: .weekOfYear, for: Date(timeIntervalSince1970: t.start + t.real))?.start == week
+            }
+        }
+        let list = q.isEmpty ? base : base.filter { $0.prompt.lowercased().contains(q) || $0.project.lowercased().contains(q) }
         return Array(list.prefix(historyLimit))
     }
 
@@ -443,6 +461,13 @@ struct DashboardContent: View {
                     MinigolfPlate(store: DashboardController.shared.store, played: model.all.filter { $0.estimate != nil }.count)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+            }
+        }
+        .onChange(of: model.jump) { _, widget in
+            guard let widget else { return }
+            model.jump = nil
+            DispatchQueue.main.async {
+                withAnimation(.easeInOut(duration: 0.35)) { scroll?.scrollTo(widget, anchor: .top) }
             }
         }
         .onChange(of: grid.added) { _, widget in
@@ -1158,8 +1183,19 @@ struct HistoryWidget: View {
                 .textFieldStyle(.roundedBorder)
                 .frame(width: wide ? 260 : 170)
         } content: {
+          VStack(alignment: .leading, spacing: 8) {
+            if let f = model.mineFilter {
+                // From the mine: only the tasks of one find; the ✕ shows them all again.
+                HStack(spacing: 6) {
+                    OreIcon(ore: f.ore, size: 16)
+                    Text("Solo \(f.ore.name.lowercased())" + (f.week.map { _ in ", quella settimana" } ?? "") + ": \(rows.count) prompt")
+                        .font(.system(size: 12, weight: .semibold))
+                    Button { model.mineFilter = nil } label: { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(.plain).foregroundStyle(.secondary).help("Mostra tutti i prompt")
+                }
+            }
             if rows.isEmpty {
-                Text("Nessun prompt contiene questo testo. Magari l'avevi scritto con un refuso?").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text(model.mineFilter != nil ? "Nessun prompt con questo minerale." : "Nessun prompt contiene questo testo. Magari l'avevi scritto con un refuso?").font(.system(size: 12)).foregroundStyle(.secondary)
             } else if DashDebug.snapshot {
                 list(Array(rows.prefix(max(1, (size.height * 126 - 104) / 43))), wide: wide)
             } else {
@@ -1171,6 +1207,7 @@ struct HistoryWidget: View {
                     }
                 }
             }
+          }
         }
     }
 

@@ -690,7 +690,11 @@ struct DashWidgetView: View {
         case .funStats: FunStatsWidget(model: model, size: size)
         case .gems:
             GemsWidget(stats: DashDebug.gems ? GemStats.sample() : GemStats(model.all),
-                       mine: DashDebug.gems ? MineStats.sample() : MineStats(model.all), size: size)
+                       mine: DashDebug.gems ? MineStats.sample() : MineStats(model.all), size: size,
+                       onFind: { ore, week in
+                           model.mineFilter = .init(ore: ore, week: week)
+                           model.jump = .history
+                       })
         case .minigolf:
             MinigolfWidget(store: DashboardController.shared.store, played: model.all.filter { $0.estimate != nil }.count, size: size)
         case .campo: CampoWidget(model: model, size: size)
