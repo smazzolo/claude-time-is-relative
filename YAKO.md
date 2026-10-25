@@ -6,6 +6,7 @@ La versione di task-eta usata da Starcks: branch `starcks`, partita dal commit `
 
 | Tag | Cosa porta |
 |---|---|
+| `yako-v2.8.1` (branch `notte-2.8.1`, da unire) | La miniera, seconda passata: il livello è il piccone (legno, pietra, ferro, oro, diamante) e Claude si valuta da solo, scrive cosa ha trovato a fine risposta e chiede l'upgrade quando è pronto; un'insegna sotto ogni oggetto; «Come si fa un diamante» con i tuoi numeri; il perché di ogni colpo; il tocco di velluto; il filone; Herobrine |
 | `yako-v2.8` | La miniera in stile Minecraft è il mood di partenza: dieci oggetti, cinque buoni dal diamante (stima entro il 5%) al carbone e cinque negativi dalla ragnatela alla carne marcia, blocchi da 9 diamanti al posto dei punti, ultimi 16 colpi e da che parte sbagliano le stime, il Faro di Surry acceso da una settimana all'80% di stime buone. Il minerale trovato compare a fine task nella riga, nella barra dei menu e nella Touch Bar. Minigolf resta come mood extra. Il minigolf: ostacoli, giro del giorno da 18 buche, tiri leggeri, palla ripresa mentre rallenta, striscia da spostare o nascondere, card nuova nello stile del campo. Il pallino: le sorprese tornano a ogni raffica |
 | `yako-v2.7` | Dashboard a widget da spostare e ridimensionare, prima i dati, esiti in parole semplici, statistiche inutili («Doomscrolling evitato»), sigle e loghi dei progetti. Il gioco a livelli: «Il campo» in Analytics, poteri, minigolf con mazza forte, ghiaccio e biliardo, e anche Claude gioca (una riga nell'hook). Mood del gioco a scelta (Minigolf o Gemme), card corta con i dettagli al passaggio. Widget iPhone solo con le sessioni in barre, stili applicati con un pulsante. Touch Bar che scorre oltre 4 sessioni. Clic al passaggio istantaneo |
 | `yako-v2.6` | Widget iPhone senza copia-incolla (lo script arriva da iCloud) e mai bloccato, col tempo prima di tutto nel blocco schermo, chiaro o scuro, e 3 stili da vincere. Analisi della settimana scritta da un agente esterno. TaskETA nella Touch Bar. Clic restando sopra con il puntatore. La riga del minigolf si accende solo passandoci sopra. Progetto del gioco a livelli in `docs/gioco-progressione.md` |
@@ -227,6 +228,22 @@ Il mood di partenza del gioco, in stile Minecraft (`Miniera.swift`). Minigolf re
 | 3+ | tre ondate di fuochi, coriandoli, 101 pallini, "🔥 3 SPONDE! 🔥" che trema | fanfara grande con accordo finale, tre "Oh yeah!" e la risata di Jester |
 
 La fanfara è un arpeggio generico creato dall'app. L'audio vero di John Cena non è incluso perché è protetto da copyright, ma puoi mettere un tuo `john-cena.mp3` (o `.m4a`, `.wav`, `.aiff`, `.caf`) in `~/.claude/task-eta/sounds`: si sente al posto delle voci, due volte con 3 sponde. Nelle impostazioni ci sono "Cartella dei suoni" e "Prova l'esultanza".
+
+## La miniera, seconda passata (v2.8.1)
+
+Fatta di notte su richiesta di Nick, sul branch `notte-2.8.1`, con le idee di un consulente esterno (gioco e marketing).
+
+- **Il piccone è il livello.** Si parte col piccone di legno; pietra al primo blocco di diamante, ferro al terzo, oro al primo Faro di Surry, diamante al terzo. Non si prende da solo:
+  - **Claude si valuta da solo:** a fine risposta la riga ⏱ dice cosa ha trovato la sua stima («⏱ Actual time: ~2 min (likely 1 to 4 min: inside) · Smeraldo»);
+  - quando il piccone dopo è pronto, la stessa riga **chiede l'upgrade** («· ⛏ ho i requisiti per il piccone di pietra: lo prendo?»), e il blocco `[task-eta]` del prompt dopo dice a Claude come prenderlo se rispondi di sì (`task_eta.py piccone su`);
+  - nella card c'è anche il pulsante «Prendi il piccone di …».
+  Lo stato è in `~/.claude/task-eta/miniera.json`, condiviso da app e hook. `task_eta.py piccone` dice a che punto sei; si spegne con `TASK_ETA_MINE=off`. Le icone dei picconi (`piccone-legno.png` … `piccone-diamante.png`) stanno con le altre in `~/.claude/task-eta/minerali`.
+- **Un'insegna di legno sotto ogni oggetto**, nell'inventario e nella scala: Esatta, Quasi esatta, Nella forchetta, Un po' fuori, Al limite, Sbagliata, Molto sbagliata, Esplosa, Fuori strada, Da buttare.
+- **«Come si fa un diamante»** in «A cosa serve», con i numeri veri: scrivi tutto nel primo messaggio (i colpi con un turno solo e pochi strumenti sono buoni il 77%, gli altri il 46%), un quick è una cosa sola (con 3 strumenti o meno 87%, con di più 35%), un pezzo alla volta (54 stime sbagliate su 74 erano troppo corte), lascia finire Claude.
+- **Il perché del colpo:** ogni casella degli ultimi 16, passandoci sopra, dice perché è andata così e cosa fare; sotto la griglia c'è «Ultimo colpo: …» con il suo perché.
+- **Tocco di velluto** (il colpo pulito: un turno solo e gli strumenti del suo tipo, un quick fino a 3, un medium fino a 15): bordo viola in alto nella casella, e una riga che li confronta con gli altri.
+- **Il filone:** i colpi buoni di fila, ora e il record, sotto il banco da lavoro.
+- **Easter egg:** in fondo ad «A cosa serve», «Rimosso Herobrine.», la battuta più vecchia dei changelog di Minecraft, con la riga di Telegram per gli easter egg.
 
 ## Minigolf e pallino (v2.8)
 

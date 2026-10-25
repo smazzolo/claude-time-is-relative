@@ -75,6 +75,22 @@ enum Ore: String, CaseIterable {
         }
     }
 
+    /// The wooden sign under it (Nick: «un'insegna sotto ogni blocco»): the kind of estimate.
+    var sign: String {
+        switch self {
+        case .diamante: return "Esatta"
+        case .smeraldo: return "Quasi esatta"
+        case .oro: return "Nella forchetta"
+        case .ferro: return "Un po' fuori"
+        case .carbone: return "Al limite"
+        case .ragnatela: return "Sbagliata"
+        case .patata: return "Molto sbagliata"
+        case .polvere: return "Esplosa"
+        case .occhio: return "Fuori strada"
+        case .marcia: return "Da buttare"
+        }
+    }
+
     /// Diamond to coal: an estimate to plan with, more or less.
     var isGood: Bool { Ore.allCases.firstIndex(of: self)! < 5 }
 
@@ -142,6 +158,80 @@ enum Ore: String, CaseIterable {
     var lightTone: Bool { [.oro, .ferro, .ragnatela, .patata].contains(self) }
 }
 
+/// The game's level, as in Minecraft: wood at the start, then stone at the first block of diamond,
+/// iron at the third, gold at the first Faro di Surry, diamond at the third. Never taken by itself:
+/// Claude asks for it at the end of a reply (task_eta.py, the elapsed line), and it is taken on the
+/// user's yes there (`piccone su`) or with the card's button. Kept in ~/.claude/task-eta/miniera.json,
+/// shared with the hook.
+enum Pickaxe: String, CaseIterable {
+    case legno, pietra, ferro, oro, diamante
+
+    var name: String {
+        switch self {
+        case .legno: return "Piccone di legno"
+        case .pietra: return "Piccone di pietra"
+        case .ferro: return "Piccone di ferro"
+        case .oro: return "Piccone d'oro"
+        case .diamante: return "Piccone di diamante"
+        }
+    }
+
+    var file: String { "piccone-\(rawValue).png" }
+
+    /// What earns it: blocks of diamond or beacons.
+    var need: (blocks: Int, beacons: Int) {
+        switch self {
+        case .legno: return (0, 0)
+        case .pietra: return (1, 0)
+        case .ferro: return (3, 0)
+        case .oro: return (0, 1)
+        case .diamante: return (0, 3)
+        }
+    }
+
+    var needText: String {
+        let n = need
+        if n.beacons > 0 { return n.beacons == 1 ? "1 Faro di Surry acceso" : "\(n.beacons) Fari di Surry accesi" }
+        return n.blocks == 1 ? "1 blocco di diamante" : "\(n.blocks) blocchi di diamante"
+    }
+
+    var next: Pickaxe? {
+        let all = Pickaxe.allCases
+        let i = all.firstIndex(of: self)!
+        return i + 1 < all.count ? all[i + 1] : nil
+    }
+
+    func earned(_ stats: MineStats) -> Bool { stats.blocks >= need.blocks && stats.beacons >= need.beacons }
+}
+
+/// The pickaxe in hand, from the file the hook shares; read again at most every 5 seconds.
+enum MinePick {
+    static var file: URL { TaskStore.indexURL.deletingLastPathComponent().appendingPathComponent("miniera.json") }
+    private static var cache: (checked: Double, state: [String: Any])?
+
+    static var state: [String: Any] {
+        let now = Date().timeIntervalSince1970
+        if let cache, now - cache.checked < 5 { return cache.state }
+        let read = (try? Data(contentsOf: file)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        cache = (now, read)
+        return read
+    }
+
+    static var current: Pickaxe { (state["piccone"] as? String).flatMap(Pickaxe.init(rawValue:)) ?? .legno }
+
+    /// The button's yes: the next pickaxe is taken, the hook's question goes away.
+    static func take(_ pick: Pickaxe) {
+        var s = state
+        s["piccone"] = pick.rawValue
+        s["pronto"] = NSNull()
+        s["preso"] = Int(Date().timeIntervalSince1970)
+        guard let data = try? JSONSerialization.data(withJSONObject: s, options: [.sortedKeys]) else { return }
+        try? data.write(to: file, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        cache = nil
+    }
+}
+
 /// Minecraft's icons, read from the folder Nick fills by hand, again only when a file changes.
 enum MineIcons {
     static var dir: URL { TaskStore.indexURL.deletingLastPathComponent().appendingPathComponent("minerali") }
@@ -150,7 +240,7 @@ enum MineIcons {
     /// The beacon on top of its pyramid.
     static let beacon = "faro.png"
     /// Every file the card can use, for the help text.
-    static var files: [String] { Ore.allCases.map(\.file) + Ore.beaconBases.map(\.blockFile) + [beacon] }
+    static var files: [String] { Ore.allCases.map(\.file) + Ore.beaconBases.map(\.blockFile) + [beacon] + Pickaxe.allCases.map(\.file) }
     /// The ones not in the folder yet.
     static var missing: [String] { files.filter { image($0) == nil } }
 
@@ -204,9 +294,36 @@ struct MineStats {
         let real: Double
         let estimate: Double
         let ore: Ore
+        var kind: String? = nil
+        var segments = 1
+        var tools = 0
         var end: Double { start + real }
         /// Past the estimate: it was too short.
         var slow: Bool { real > estimate }
+
+        /// Silk touch: one turn only, and the tools of its kind (a quick up to 3, a medium up to 15).
+        /// Clean strokes are good far more often: the habit that matters most.
+        var clean: Bool {
+            segments <= 1 && tools <= (kind == "quick" ? 3 : kind == "medium" ? 15 : Int.max)
+        }
+
+        /// Why it went so, and for a bad find what to do next. The first rule that holds wins.
+        var why: String {
+            let times = { (x: Double) -> String in
+                x < 10 ? String(format: "%.1f", x).replacingOccurrences(of: ".", with: ",") : "\(Int(x.rounded()))"
+            }
+            let pair = "\(clock(real)) su \(clock(estimate))"
+            if ore == .diamante { return "Stima centrata: \(pair)." }
+            if ore.isGood { return "Abbastanza vicina: \(pair)." }
+            if segments >= 2 {
+                let n = segments - 1
+                return "Si è fermato e ripartito \(n == 1 ? "1 volta" : "\(n) volte"): la stima era per un turno solo. Scrivi tutto all'inizio, il resto mandalo dopo."
+            }
+            if kind == "quick", tools > 3 { return "Era un quick e ha usato \(tools) strumenti. Una cosa per volta, o di' che è un lavoro medio." }
+            if kind == "medium", tools > 15 { return "Era un medium e ha usato \(tools) strumenti. Spezzalo in due prompt." }
+            if slow { return "\(times(real / max(estimate, 1))) volte la stima: il lavoro era più grosso. Chiedi un pezzo alla volta." }
+            return "Finito in \(pair): Claude si è tenuto largo. Puoi chiedere di più in una volta."
+        }
     }
 
     static let perBlock = 9
@@ -223,7 +340,8 @@ struct MineStats {
         self.now = now
         hits = tasks.compactMap { t -> Hit? in
             guard let est = t.estimate, est > 0 else { return nil }
-            return Hit(start: t.start, real: t.real, estimate: est, ore: Ore(real: t.real, estimate: est, range: t.range))
+            return Hit(start: t.start, real: t.real, estimate: est, ore: Ore(real: t.real, estimate: est, range: t.range),
+                       kind: t.kind, segments: t.segments, tools: t.tools)
         }
         .sorted { $0.start < $1.start }
         for h in hits { counts[h.ore, default: 0] += 1 }
@@ -233,6 +351,19 @@ struct MineStats {
     init() {}
 
     func count(_ ore: Ore) -> Int { counts[ore] ?? 0 }
+    /// The vein: good strokes in a row up to now, and the longest ever.
+    var vein: Int { hits.reversed().prefix { $0.ore.isGood }.count }
+    var bestVein: Int {
+        var best = 0, run = 0
+        for h in hits { run = h.ore.isGood ? run + 1 : 0; best = max(best, run) }
+        return best
+    }
+
+    /// Good strokes out of these, in percent; nil with fewer than 10 to count.
+    static func goodShare(_ hits: [Hit]) -> Int? {
+        hits.count < 10 ? nil : Int((Double(hits.filter(\.ore.isGood).count) / Double(hits.count) * 100).rounded())
+    }
+
     /// Blocks of 9 of one mineral, for the beacon's pyramid.
     func blocks(of ore: Ore) -> Int { count(ore) / MineStats.perBlock }
 
@@ -363,6 +494,7 @@ enum MC {
     static let muted = grey(0.333)
     static let button = grey(0.478)     // #7A7A7A
     static let today = Color(red: 1.0, green: 0.85, blue: 0.29)
+    static let velvet = Color(red: 0.66, green: 0.49, blue: 0.97)   // #A97CF8, silk touch
 
     /// Pixelify Sans (OFL, in Resources/miniera/fonts), registered once; false when it is missing.
     static let ready: Bool = {
@@ -467,17 +599,36 @@ struct MCSlot<Content: View>: View {
     var size: CGFloat = 40
     var count: Int? = nil
     var today = false
+    /// Silk touch: a violet top edge.
+    var velvet = false
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         ZStack { MC.slot; content() }
             .frame(width: size, height: size)
             .bevel(MC.slotEdge, today ? MC.today : .white, 2)
+            .overlay(alignment: .top) { if velvet { MC.velvet.frame(height: 3) } }
             .overlay(alignment: .bottomTrailing) {
                 if let count, count > 0 {
                     MC.text("\(count)", size * 0.34, .medium).mcLabel().padding(.trailing, 3).padding(.bottom, 1)
                 }
             }
+    }
+}
+
+/// A wooden sign, as in Minecraft: dark letters on an oak plank.
+struct MCSign: View {
+    let text: String
+    var size: CGFloat = 11
+    /// Two in the narrow columns of the scale, so «Nella forchetta» is never cut.
+    var lines = 1
+
+    var body: some View {
+        MC.text(text, size, .medium).foregroundStyle(Color(red: 0.17, green: 0.11, blue: 0.05))
+            .lineLimit(lines).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: lines > 1)
+            .padding(.horizontal, 4).padding(.vertical, 1)
+            .background(Color(red: 0.69, green: 0.54, blue: 0.33))
+            .bevel(Color(red: 0.80, green: 0.66, blue: 0.43), Color(red: 0.45, green: 0.33, blue: 0.17), 1.5)
     }
 }
 
@@ -525,6 +676,8 @@ struct MinieraCard: View {
     let stats: MineStats
     /// For the iPhone's styles won with the golf's rules too.
     var gems = GemStats()
+    /// Bumped by the button, so the card draws the new pickaxe at once.
+    @State private var picked = 0
     /// The beacon beside the rest (a wide widget) or under it.
     var wide = true
     @State private var hovered: MineDetail?
@@ -554,9 +707,14 @@ struct MinieraCard: View {
                 MC.text("La miniera", 22, .medium).foregroundStyle(MC.ink)
                 MC.text("Ogni stima esatta (entro il 5%) è un diamante. Con 9 diamanti fai un blocco.", 14).foregroundStyle(MC.muted).fixedSize(horizontal: false, vertical: true)
             }
+            pickaxe
             crafting
             recent
+            if let last = stats.hits.last {
+                MC.rich("Ultimo colpo: **\(last.ore.name)**. \(last.why)", 15).foregroundStyle(MC.ink).fixedSize(horizontal: false, vertical: true)
+            }
             MC.text(stats.advice, 15).foregroundStyle(MC.ink).fixedSize(horizontal: false, vertical: true)
+            MC.rich(velvetLine, 15).foregroundStyle(MC.ink).fixedSize(horizontal: false, vertical: true)
             MC.text(nextStyle, 15).foregroundStyle(MC.ink).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -580,10 +738,58 @@ struct MinieraCard: View {
             VStack(alignment: .leading, spacing: 3) {
                 MC.text(stats.blocks == 1 ? "1 blocco di diamante" : "\(stats.blocks) blocchi di diamante", 20, .medium).foregroundStyle(MC.ink)
                 MC.text("\(stats.toNext) \(stats.toNext == 1 ? "diamante" : "diamanti") su 9 verso il \(ordinal(stats.blocks + 1)).", 15).foregroundStyle(MC.ink)
+                MC.rich(veinLine, 15).foregroundStyle(MC.ink).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
         }
         .accessibilityElement(children: .combine)
+    }
+
+    /// The level: the pickaxe in hand, the next one and what it wants; once earned, the button.
+    private var pickaxe: some View {
+        let _ = picked
+        let now = MinePick.current
+        return HStack(alignment: .center, spacing: 12) {
+            MCSlot(size: 48) { MineIconImage(file: now.file, size: 34) }
+            VStack(alignment: .leading, spacing: 4) {
+                MC.text(now.name, 17, .bold).foregroundStyle(MC.ink)
+                if let next = now.next {
+                    if next.earned(stats) {
+                        MC.rich("Hai i requisiti per il **\(next.name.lowercased())**: Claude te lo chiede a fine risposta, oppure prendilo qui.", 14)
+                            .foregroundStyle(MC.ink).fixedSize(horizontal: false, vertical: true)
+                        Button { MinePick.take(next); picked += 1 } label: {
+                            MC.text("Prendi il \(next.name.lowercased())", 14).mcLabel()
+                                .padding(.horizontal, 10).padding(.vertical, 4)
+                                .background(MC.button).bevel(MC.grey(0.66), MC.grey(0.29), 2)
+                                .padding(2).background(Color.black)
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        MC.text("Prossimo: \(next.name.lowercased()), con \(next.needText).", 14).foregroundStyle(MC.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                } else {
+                    MC.text("Hai il piccone più forte.", 14).foregroundStyle(MC.muted)
+                }
+            }
+        }
+    }
+
+    /// Good strokes in a row: a goal on every task, while a block takes days.
+    private var veinLine: String {
+        let v = stats.vein, best = stats.bestVein
+        if v == 0 { return "Filone interrotto. Record: \(best) \(best == 1 ? "colpo buono" : "colpi buoni") di fila." }
+        let now = v == 1 ? "1 colpo buono" : "\(v) colpi buoni"
+        if v >= 5 && v == best { return "**Filone: \(now) di fila. Nuovo record!**" }
+        return "Filone: **\(now) di fila**. Record: \(best)."
+    }
+
+    /// Silk touch in the last 16: how many, and how they went against the others.
+    private var velvetLine: String {
+        let r = stats.recent
+        let c = r.filter(\.clean), others = r.filter { !$0.clean }
+        guard !c.isEmpty else { return "Nessun tocco di velluto negli ultimi \(r.count): **un turno solo e pochi strumenti**." }
+        return "**Tocco di velluto** in \(c.count) \(c.count == 1 ? "colpo" : "colpi") su \(r.count): \(c.filter(\.ore.isGood).count) buoni. Senza: \(others.filter(\.ore.isGood).count) buoni su \(others.count)."
     }
 
     /// The last 16 strokes, two rows of 8.
@@ -594,6 +800,7 @@ struct MinieraCard: View {
             HStack(alignment: .firstTextBaseline) {
                 MC.text("Ultimi \(MineStats.window) colpi", 16).foregroundStyle(MC.ink)
                 if anyToday { MC.text("bordo giallo: oggi", 13).foregroundStyle(MC.muted) }
+                if r.contains(where: \.clean) { MC.text("bordo viola: tocco di velluto", 13).foregroundStyle(MC.muted) }
             }
             if r.isEmpty {
                 MC.text("Ancora nessun colpo.", 14).foregroundStyle(MC.muted)
@@ -605,8 +812,8 @@ struct MinieraCard: View {
                                 let i = row * 8 + col
                                 if i < r.count {
                                     let h = r[i]
-                                    MCSlot(size: 40, today: stats.isToday(h)) { OreIcon(ore: h.ore, size: 28) }
-                                        .help("\(h.ore.name): \(clock(h.real)) su \(clock(h.estimate)) di stima")
+                                    MCSlot(size: 40, today: stats.isToday(h), velvet: h.clean) { OreIcon(ore: h.ore, size: 28) }
+                                        .help("\(h.ore.name) (\(h.ore.sign.lowercased())): \(clock(h.real)) su \(clock(h.estimate)) di stima. \(h.why)")
                                 } else {
                                     MCSlot(size: 40) { EmptyView() }
                                 }
@@ -682,6 +889,7 @@ struct MinieraCard: View {
                         MCSlot(size: 44, count: stats.count(ore)) { OreIcon(ore: ore, size: 30) }
                         VStack(alignment: .leading, spacing: 1) {
                             MC.text(ore.name, 15, .medium).foregroundStyle(MC.ink)
+                            MCSign(text: ore.sign)
                             MC.text(ore.rule, 13).foregroundStyle(MC.muted).fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -705,7 +913,35 @@ struct MinieraCard: View {
                 MC.rich("Sotto gli ultimi 16 colpi c'è **da che parte sbagliano le stime**: troppo corte vuol dire task più grossi di come sembravano, troppo lunghe task più semplici.", 14)
             }
             .foregroundStyle(MC.ink).fixedSize(horizontal: false, vertical: true)
+            howTo
+            VStack(alignment: .leading, spacing: 2) {
+                MC.text("Rimosso Herobrine.", 13).foregroundStyle(MC.muted)
+                Link(destination: URL(string: "https://t.me/yakonft")!) {
+                    MC.text("Per gli easter egg scrivi su Telegram a @yakonft", 13).foregroundStyle(MC.muted).underline()
+                }
+                .buttonStyle(.plain)
+            }
         }
+    }
+
+    /// How a diamond is made: what to do so the estimate lands within 5%, with Nick's own numbers.
+    private var howTo: some View {
+        let all = stats.hits
+        let clean = MineStats.goodShare(all.filter(\.clean)), rough = MineStats.goodShare(all.filter { !$0.clean })
+        let quick = all.filter { $0.kind == "quick" }
+        let small = MineStats.goodShare(quick.filter { $0.tools <= 3 }), big = MineStats.goodShare(quick.filter { $0.tools > 3 })
+        let miss = all.filter { !$0.ore.isGood }
+        return VStack(alignment: .leading, spacing: 6) {
+            MC.text("Come si fa un diamante", 16, .bold).foregroundStyle(MC.ink)
+            MC.rich("Il diamante è **il tempo esatto, entro il 5%**. Non si forza: arriva quando il prompt è chiaro e il lavoro è del tipo che Claude ha detto (quick, medium, long).", 14)
+            MC.rich("1. **Scrivi tutto nel primo messaggio.** Se aggiungi cose a metà il task si ferma, riparte e la stima salta." + (clean.flatMap { c in rough.map { " Nei tuoi colpi: un turno solo e pochi strumenti, buoni il \(c)%; gli altri il \($0)%." } } ?? ""), 14)
+            MC.rich("2. **Un quick è una cosa sola.** Se servono più di 3 strumenti, è un lavoro medio." + (small.flatMap { s in big.map { " I tuoi quick con 3 strumenti o meno sono buoni il \(s)%, quelli con di più il \($0)%." } } ?? ""), 14)
+            MC.rich("3. **Un pezzo alla volta.** I task grossi sforano." + (miss.isEmpty ? "" : " Delle tue stime sbagliate, \(miss.filter(\.slow).count) su \(miss.count) erano troppo corte."), 14)
+            MC.rich("4. **Lascia finire Claude.** Domande e messaggi a metà allungano il task: aspetta la fine, poi manda il resto.", 14)
+            MC.rich("Così salgono i **diamanti**, poi i **blocchi**, e una settimana all'80% accende **il Faro di Surry**.", 14)
+            MC.rich("Il livello è **il piccone**: parti col legno; pietra al primo blocco di diamante, ferro al terzo, oro al primo Faro di Surry, diamante al terzo. **Claude si valuta da solo**: a fine risposta scrive cosa ha trovato, e quando il piccone dopo è pronto **te lo chiede**. Si prende solo col tuo sì.", 14)
+        }
+        .foregroundStyle(MC.ink).fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -771,8 +1007,9 @@ struct MineScale: View {
                     VStack(spacing: 3) {
                         MCSlot(size: 38) { OreIcon(ore: ore, size: 26) }.help("\(ore.name): \(ore.rule)")
                         MC.text(mark, 11).foregroundStyle(MC.ink).lineLimit(1).minimumScaleFactor(0.8)
+                        MCSign(text: ore.sign, size: 10, lines: 2)
                     }
-                    .frame(width: 44)
+                    .frame(width: 64)
                 }
             }
         }
@@ -874,6 +1111,20 @@ struct MineBeacon: View {
 
     private var emptyCell: some View {
         MC.slot.opacity(0.45).frame(width: cell, height: cell).bevel(MC.grey(0.45), MC.grey(0.85), 1)
+    }
+}
+
+/// One of Minecraft's icons by file name, or nothing while it is missing.
+struct MineIconImage: View {
+    let file: String
+    var size: CGFloat = 28
+
+    var body: some View {
+        if let image = MineIcons.image(file) {
+            Image(nsImage: image).interpolation(.none).resizable().scaledToFit().frame(width: size, height: size)
+        } else {
+            Color.clear.frame(width: size, height: size)
+        }
     }
 }
 
@@ -981,6 +1232,16 @@ enum MineTest {
         check(MineStats().advice.hasPrefix("Nessun colpo"), "advice when empty")
         check(s.advice.contains("troppo corte"), "advice on the misses: \(s.advice)")
         check(ordinal(1) == "primo" && ordinal(10) == "decimo" && ordinal(12) == "12°", "ordinals")
+        func hit(_ real: Double, kind: String = "quick", segments: Int = 1, tools: Int = 2) -> MineStats.Hit {
+            MineStats.Hit(start: 0, real: real, estimate: 300, ore: ore(real), kind: kind, segments: segments, tools: tools)
+        }
+        check(hit(300).clean && !hit(300, segments: 2).clean && !hit(300, tools: 4).clean && hit(300, kind: "medium", tools: 12).clean, "silk touch")
+        check(hit(1600, segments: 3).why.hasPrefix("Si è fermato e ripartito 2 volte") && hit(1600, tools: 6).why.hasPrefix("Era un quick e ha usato 6"), "why: turns, tools")
+        check(hit(800).why.hasPrefix("2,7 volte la stima") && hit(300).why.hasPrefix("Stima centrata"), "why: times, centred")
+        check(s.vein == 0 && s.bestVein >= 2, "the vein: \(s.vein) \(s.bestVein)")
+        check(Ore.allCases.map(\.sign).count == Set(Ore.allCases.map(\.sign)).count, "a sign for each find")
+        check(Pickaxe.legno.next == .pietra && Pickaxe.diamante.next == nil && Pickaxe.oro.needText == "1 Faro di Surry acceso", "pickaxes")
+        check(Pickaxe.pietra.earned(s) && !Pickaxe.ferro.earned(s), "stone with 1 block, not iron")
         check(WidgetTheme.allCases.map(\.blocks) == [1, 5, 10], "styles by blocks")
         return out
     }

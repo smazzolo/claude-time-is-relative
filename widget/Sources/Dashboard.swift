@@ -433,8 +433,12 @@ struct DashboardContent: View {
                 }
                 if DashDebug.flags.contains("cards") {
                     // The game's cards whole, as they scroll inside their widgets.
-                    CampoPlate(title: GameMood.current.cardTitle) { GemsCard(stats: GemStats(model.all)) }
-                        .fixedSize(horizontal: false, vertical: true)
+                    if GameMood.current == .miniera {
+                        MinieraCard(stats: MineStats(model.all), gems: GemStats(model.all)).fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        CampoPlate(title: GameMood.current.cardTitle) { GemsCard(stats: GemStats(model.all)) }
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     MinigolfPlate(store: DashboardController.shared.store, played: model.all.filter { $0.estimate != nil }.count)
                         .fixedSize(horizontal: false, vertical: true)
                 }
