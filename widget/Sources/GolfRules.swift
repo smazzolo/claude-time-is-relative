@@ -481,7 +481,7 @@ enum GolfRulesTest {
                 && CGRect(origin: .zero, size: size).insetBy(dx: 20, dy: 20).contains(s) } ?? false, "ball start: \(String(describing: start))")
         }
         check(lawn.ballStart(size: CGSize(width: 30, height: 30), hole: hole, using: &random) == nil, "no room for the ball")
-        return out
+        return out + GolfTraceTest.failures()
     }
 
     private static func placedRules(_ obstacles: [GolfObstacle]) -> GolfRules {

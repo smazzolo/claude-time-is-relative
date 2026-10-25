@@ -226,6 +226,8 @@ final class GolfGame: ObservableObject {
     private var dotStillHeld = false
     /// The launch speed of the last shot: under a fifth of it the ball can be caught.
     private var shotSpeed: CGFloat = 0
+    /// The game's way on the list, for the heat map in the dashboard (GolfTrace.swift).
+    private var trace = GolfTraceRecorder()
 
     /// Pulling the dot (which becomes the ball, its place the hole) or the ball at rest. From hole
     /// 6 of the round the ball appears somewhere else, to be pulled from there.
@@ -258,6 +260,7 @@ final class GolfGame: ObservableObject {
                 roundHole = nil
                 rules = rules.withObstacles(GolfObstacle.count(combo: board.combo), size: size, hole: start)
             }
+            trace.begin(size: size, hole: start, field: rules.field)
         }
         guard !dotStillHeld, var b = ball, sunkAt == nil else { return }
         if b.velocity != .zero {
@@ -267,6 +270,7 @@ final class GolfGame: ObservableObject {
             totalCushions += b.cushions
             b.velocity = .zero
             ball = b
+            trace.sample(b.position, last: true)
         }
         giveUp?.cancel()
         aim = (b.position, point)
@@ -290,6 +294,7 @@ final class GolfGame: ObservableObject {
         b.velocity = CGVector(dx: dx / pull * shotSpeed, dy: dy / pull * shotSpeed)
         b.cushions = 0
         ball = b
+        trace.shot(from: b.position)
         shots += 1
         nearMissThisShot = false
         NSSound(named: "Tink")?.play()
@@ -312,6 +317,7 @@ final class GolfGame: ObservableObject {
             b.position = sunk
             b.velocity = .zero
             ball = b
+            trace.sample(sunk, last: true)
             stop()
             totalCushions += b.cushions
             sunkCushions = b.cushions
@@ -325,6 +331,7 @@ final class GolfGame: ObservableObject {
             return
         }
         ball = b
+        trace.sample(b.position, last: b.velocity == .zero)
         // A pass close to the hole that did not drop: once a shot, and not the shot leaving it.
         if wasAway, !nearMissThisShot,
            targets.contains(where: { Golf.distance(from: $0, toSegment: from, b.position) < rules.holeRadius * 2.2 }) {
@@ -365,6 +372,7 @@ final class GolfGame: ObservableObject {
     private func finish(sunk: Bool, cushions: Int) -> GolfResult? {
         guard let start = gameStart, shots > 0 else { return nil }
         gameStart = nil
+        trace.finish(sunk: sunk)
         var stats = GolfStats.load()
         // On the back nine of the round each cushion off the exact number costs 50 points.
         let off = sunk ? roundHole.map { GolfRound.offBy(hole: $0.hole, target: rules.cushionsAsked, cushions: cushions) } ?? 0 : 0

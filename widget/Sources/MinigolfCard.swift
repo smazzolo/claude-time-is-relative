@@ -1,9 +1,10 @@
 import SwiftUI
 
 // The mini golf in the dashboard, in the map's style (CampoStyle.swift): the road of its three
-// courses, the round of the day as a golf score card, four numbers each with its why next to the map
-// of the shots, the leaderboard (the games, the combos, and an online one still to come). The rest
-// waits behind three chips that open under the pointer, as in GemsCard. Nothing moves at rest.
+// courses, the round of the day as a golf score card, four numbers each with its why next to the
+// map of the shots on the list (GolfTrace.swift), the leaderboard (the games, the combos, and an
+// online one still to come). The rest waits behind three chips that open under the pointer, as in
+// GemsCard. Nothing moves at rest.
 
 extension GolfStats {
     /// Every run of hole in ones (combo and bestCombo are in GolfStats.swift), the longest first
@@ -30,13 +31,6 @@ extension GolfStats {
     }
 
     var fastestGame: GolfRecord? { games.filter(\.sunk).min { $0.seconds < $1.seconds } }
-
-    /// Holes by shots (ace to five or more) and by cushions of the shot that went in (0 to 9 or more).
-    var shotMap: [[Int]] {
-        var map = Array(repeating: Array(repeating: 0, count: 10), count: 5)
-        for g in games where g.sunk { map[min(5, max(1, g.shots)) - 1][min(9, g.cushions)] += 1 }
-        return map
-    }
 }
 
 /// The whole widget: the lawn of the club with the challenge of the day in its corner.
@@ -112,7 +106,7 @@ struct MinigolfCard: View {
                 roundCard(s)
                 HStack(alignment: .top, spacing: 26) {
                     figures(s).frame(maxWidth: .infinity, alignment: .leading)
-                    shotMap(s).frame(width: 440)
+                    MinigolfHeatMap(traces: GolfTraces.forDashboard()).frame(width: 440)
                 }
                 leaderboard(s)
             }
@@ -259,62 +253,6 @@ struct MinigolfCard: View {
                                why: "di media nel tiro che entra; il record è \(stats.bestCushions)")
             }
         }
-    }
-
-    /// The holes by shots and cushions: where the game really goes.
-    private func shotMap(_ s: CampoStyle) -> some View {
-        let map = stats.shotMap
-        let top = map.flatMap { $0 }.max() ?? 0
-        let rows = ["Ace", "Birdie", "Par", "Bogey", "Doppio"]
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("La mappa dei colpi").font(CampoFont.display(16)).foregroundStyle(s.ink)
-                Text("buche per tiri e sponde").font(CampoFont.text(11.5)).foregroundStyle(s.muted)
-            }
-            Grid(horizontalSpacing: 3, verticalSpacing: 3) {
-                GridRow {
-                    Text("sponde").font(CampoFont.text(10.5)).foregroundStyle(s.muted).gridColumnAlignment(.leading)
-                    ForEach(0..<10, id: \.self) { c in
-                        Text(c == 9 ? "9+" : "\(c)").font(CampoFont.display(11, .semibold)).foregroundStyle(s.muted)
-                            .frame(maxWidth: .infinity)
-                    }
-                }
-                ForEach(0..<5, id: \.self) { r in
-                    GridRow {
-                        Text(rows[r]).font(CampoFont.text(11.5, .semibold)).foregroundStyle(s.ink)
-                            .frame(width: 54, alignment: .leading)
-                        ForEach(0..<10, id: \.self) { c in heatCell(map[r][c], top: top, s) }
-                    }
-                }
-            }
-            Text(signature(map, top: top, rows: rows)).font(CampoFont.text(11.5)).foregroundStyle(s.muted)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func heatCell(_ n: Int, top: Int, _ s: CampoStyle) -> some View {
-        let share = top == 0 ? 0 : Double(n) / Double(top)
-        let fill: Color = n == 0 ? s.ink.opacity(0.06) : n == top ? s.flag
-            : share <= 1.0 / 3 ? s.lane.opacity(0.35) : share <= 2.0 / 3 ? s.lane.opacity(0.7) : s.lane
-        return RoundedRectangle(cornerRadius: 3, style: .continuous).fill(fill)
-            .frame(height: 20)
-            .overlay {
-                if n > 0 {
-                    Text("\(n)").font(CampoFont.display(11.5))
-                        .foregroundStyle(share > 1.0 / 3 ? s.onLane : s.ink)
-                }
-            }
-    }
-
-    /// "Il tuo colpo: ace con 3 o 5 sponde, 5 volte ciascuno."
-    private func signature(_ map: [[Int]], top: Int, rows: [String]) -> String {
-        guard top > 0 else { return "Si colora a ogni buca: più è scura, più colpi così." }
-        let cells = (0..<5).flatMap { r in (0..<10).filter { map[r][$0] == top }.map { (r, $0) } }
-        let row = cells[0].0
-        let same = cells.filter { $0.0 == row }.map { $0.1 == 9 ? "9 o più" : "\($0.1)" }
-        let times = top == 1 ? "1 volta" : "\(top) volte"
-        let one = same.count == 1 && same[0] == "1"
-        return "Il tuo colpo: \(rows[row].lowercased()) con \(same.joined(separator: " o ")) \(one ? "sponda" : "sponde"), \(times)\(same.count > 1 ? " ciascuno" : "")."
     }
 
     // MARK: - the leaderboard
@@ -560,7 +498,8 @@ struct MinigolfFigure: View {
 }
 
 /// The three courses as a road, as on the map: the lawn, the ice, the billiards, joined by the
-/// fairway; the ball sits where the holes played are on the way to the next one.
+/// fairway. Each stretch counts the holes played from zero (out of 200 to the ice, out of 888 to
+/// the billiards), so the ball never goes back to the start; "sei qui" over it.
 struct MinigolfRoad: View {
     let played: Int
     @Environment(\.colorScheme) private var scheme
@@ -569,7 +508,7 @@ struct MinigolfRoad: View {
         let s = CampoStyle(scheme)
         let ice = CampoMinigolf.ghiaccio.need, pool = CampoMinigolf.biliardo.need
         let first = min(1, Double(played) / Double(ice))
-        let second = played < ice ? 0 : min(1, Double(played - ice) / Double(pool - ice))
+        let second = min(1, Double(played) / Double(pool))
         let here = GolfRules.current().field
         VStack(spacing: 4) {
             HStack(spacing: 6) {
@@ -603,7 +542,8 @@ struct MinigolfRoad: View {
         .multilineTextAlignment(course == .prato ? .leading : course == .ghiaccio ? .center : .trailing)
     }
 
-    /// The fairway between two courses: green as far as the holes played, the ball at that point.
+    /// The fairway between two courses: green as far as the holes played, the ball at that point
+    /// with "sei qui" and the holes over it.
     private func lane(_ share: Double, ball: Bool, _ s: CampoStyle) -> some View {
         Canvas { ctx, size in
             let mid = size.height / 2
@@ -620,6 +560,9 @@ struct MinigolfRoad: View {
                 let r = CGRect(x: x - 5.5, y: mid - 5.5, width: 11, height: 11)
                 ctx.fill(Path(ellipseIn: r), with: .color(s.ball))
                 ctx.stroke(Path(ellipseIn: r), with: .color(s.ink), lineWidth: 1.2)
+                let tag = ctx.resolve(Text("sei qui, \(CampoData.grouped(played))").font(CampoFont.display(12)).foregroundColor(s.flag))
+                let half = tag.measure(in: size).width / 2
+                ctx.draw(tag, at: CGPoint(x: min(size.width - half, max(half, x)), y: mid - 17))
             }
         }
         .frame(maxWidth: .infinity)
