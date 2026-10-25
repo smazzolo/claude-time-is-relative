@@ -24,6 +24,11 @@ struct GolfRules: Equatable {
     /// share of the ball's speed added each second, so it curves the shot and still lets it stop.
     var day: GolfDay = .classico
     var wind: CGVector = .zero
+    /// The portals' day: two of them, placed when the game starts; in one, out of the other.
+    var portals: [CGPoint] = []
+    static let portalRadius: CGFloat = 12
+    /// The Pac-Man day: the left and right sides are open, out of one and back in from the other.
+    var wrapSides: Bool { day == .pacman }
 
     /// The fastest launch: the strong club shoots longer.
     var maxSpeed: CGFloat { strongClub ? 2100 : 1500 }
@@ -157,6 +162,40 @@ struct GolfRules: Equatable {
         return rules
     }
 
+    /// These rules with the portals' day's two portals: inside the list, well apart, away from the
+    /// hole, the pockets and the obstacles. None when they do not fit.
+    func withPortals(size: CGSize, hole: CGPoint, using random: inout some RandomNumberGenerator) -> GolfRules {
+        var rules = self
+        rules.portals = []
+        let room = CGRect(origin: .zero, size: size).insetBy(dx: 36, dy: 30)
+        guard room.width > 0, room.height > 0 else { return rules }
+        let away = [(hole, CGFloat(70))] + (pockets ? pocketCenters(size).map { ($0, CGFloat(40)) } : [])
+        var found: [CGPoint] = []
+        for _ in 0..<120 where found.count < 2 {
+            let p = CGPoint(x: .random(in: room.minX...room.maxX, using: &random), y: .random(in: room.minY...room.maxY, using: &random))
+            if away.allSatisfy({ hypot(p.x - $0.0.x, p.y - $0.0.y) > $0.1 }),
+               obstacles.allSatisfy({ $0.contact(p, radius: GolfRules.portalRadius + 14) == nil }),
+               found.allSatisfy({ hypot(p.x - $0.x, p.y - $0.y) > 110 }) { found.append(p) }
+        }
+        if found.count == 2 { rules.portals = found }
+        return rules
+    }
+
+    /// The shy hole's step when the ball comes near: 40 points aside, off the ball's line on the
+    /// side the hole already leans to (else the other side, else straight away), kept inside the
+    /// list and off the obstacles; or it stays.
+    func shyStep(hole: CGPoint, ball: CGPoint, velocity: CGVector, size: CGSize) -> CGPoint {
+        let speed = max(1, hypot(velocity.dx, velocity.dy))
+        let ux = velocity.dx / speed, uy = velocity.dy / speed
+        let side: CGFloat = (hole.x - ball.x) * uy - (hole.y - ball.y) * ux > 0 ? -1 : 1
+        let room = CGRect(origin: .zero, size: size).insetBy(dx: 20, dy: 20)
+        for (dx, dy) in [(-uy * side, ux * side), (uy * side, -ux * side), (ux, uy)] {
+            let p = CGPoint(x: min(max(hole.x + dx * 40, room.minX), room.maxX), y: min(max(hole.y + dy * 40, room.minY), room.maxY))
+            if hypot(p.x - hole.x, p.y - hole.y) > 20, obstacles.allSatisfy({ $0.contact(p, radius: holeRadius + 6) == nil }) { return p }
+        }
+        return hole
+    }
+
     /// Somewhere at random for the ball to start from (from hole 6 of the round): inside the list,
     /// well away from the hole, the pockets and the obstacles. Nil when there is no such place.
     func ballStart(size: CGSize, hole: CGPoint, using random: inout some RandomNumberGenerator) -> CGPoint? {
@@ -166,7 +205,8 @@ struct GolfRules: Equatable {
         for _ in 0..<80 {
             let p = CGPoint(x: .random(in: room.minX...room.maxX, using: &random), y: .random(in: room.minY...room.maxY, using: &random))
             if away.allSatisfy({ hypot(p.x - $0.0.x, p.y - $0.0.y) > $0.1 }),
-               obstacles.allSatisfy({ $0.contact(p, radius: Golf.radius + 12) == nil }) { return p }
+               obstacles.allSatisfy({ $0.contact(p, radius: Golf.radius + 12) == nil }),
+               portals.allSatisfy({ hypot(p.x - $0.x, p.y - $0.y) > GolfRules.portalRadius + 24 }) { return p }
         }
         return nil
     }
@@ -223,8 +263,15 @@ extension Golf {
         var v = ball.velocity
         let r = radius, e = rules.restitution
         let maxX = max(r, size.width - r), maxY = max(r, size.height - r)
-        if p.x < r { p.x = min(maxX, 2 * r - p.x); v.dx = -v.dx * e; ball.cushions += 1 }
-        if p.x > maxX { p.x = max(r, 2 * maxX - p.x); v.dx = -v.dx * e; ball.cushions += 1 }
+        // Through an open side or a portal the ball jumps: no segment across the list for the hole.
+        var jumped = false
+        if rules.wrapSides {
+            if p.x < 0 { p.x += size.width; jumped = true }
+            if p.x > size.width { p.x -= size.width; jumped = true }
+        } else {
+            if p.x < r { p.x = min(maxX, 2 * r - p.x); v.dx = -v.dx * e; ball.cushions += 1 }
+            if p.x > maxX { p.x = max(r, 2 * maxX - p.x); v.dx = -v.dx * e; ball.cushions += 1 }
+        }
         if p.y < r { p.y = min(maxY, 2 * r - p.y); v.dy = -v.dy * e; ball.cushions += 1 }
         if p.y > maxY { p.y = max(r, 2 * maxY - p.y); v.dy = -v.dy * e; ball.cushions += 1 }
         // An obstacle pushes the ball back out and bounces it like an edge: a cushion too.
@@ -235,6 +282,17 @@ extension Golf {
             if along < 0 {
                 v = CGVector(dx: v.dx - (1 + e) * along * hit.normal.dx, dy: v.dy - (1 + e) * along * hit.normal.dy)
                 ball.cushions += 1
+            }
+        }
+        // The portals: in one, out of the other with the same speed; in again only once away from both.
+        if rules.portals.count == 2 {
+            let near = rules.portals.firstIndex { hypot(p.x - $0.x, p.y - $0.y) < GolfRules.portalRadius }
+            if let i = near, !ball.inPortal {
+                p = rules.portals[1 - i]
+                ball.inPortal = true
+                jumped = true
+            } else if near == nil, rules.portals.allSatisfy({ hypot(p.x - $0.x, p.y - $0.y) > GolfRules.portalRadius + 4 }) {
+                ball.inPortal = false
             }
         }
         // The day's wind curves the shot, more the faster the ball, so it still stops.
@@ -257,7 +315,7 @@ extension Golf {
         ball.velocity = v
         if !ball.leftHole && holes.allSatisfy({ hypot(p.x - $0.x, p.y - $0.y) > 28 }) { ball.leftHole = true }
         guard wasAway, ball.cushions >= rules.cushionsNeeded, speed <= (rules.captureSpeed ?? .infinity) else { return nil }
-        return holes.first { distance(from: $0, toSegment: from, p) < rules.holeRadius }
+        return holes.first { distance(from: $0, toSegment: jumped ? p : from, p) < rules.holeRadius }
     }
 }
 
@@ -292,7 +350,7 @@ extension Golf {
 /// the challenge's draw). Read when a game starts, like the course, so nothing runs at rest.
 /// TASKETA_DEBUG_DAY=vento (or another name) plays that day.
 enum GolfDay: String, CaseIterable {
-    case classico, arcobaleno, vento, calamita, bucaXXL = "buca-xxl", contrario, caddie
+    case classico, arcobaleno, vento, calamita, bucaXXL = "buca-xxl", contrario, caddie, portali, pacman, timida
 
     var emoji: String {
         switch self {
@@ -303,6 +361,9 @@ enum GolfDay: String, CaseIterable {
         case .bucaXXL: return "🕳️"
         case .contrario: return "🔄"
         case .caddie: return "📐"
+        case .portali: return "🌀"
+        case .pacman: return "🕹️"
+        case .timida: return "🙈"
         }
     }
 
@@ -315,6 +376,9 @@ enum GolfDay: String, CaseIterable {
         case .bucaXXL: return "Buca XXL"
         case .contrario: return "Fionda al contrario"
         case .caddie: return "Mira del caddie"
+        case .portali: return "Giorno dei portali"
+        case .pacman: return "Giorno Pac-Man"
+        case .timida: return "Buca timida"
         }
     }
 
@@ -328,6 +392,9 @@ enum GolfDay: String, CaseIterable {
         case .bucaXXL: return "la buca è più grande del solito"
         case .contrario: return "la pallina parte verso dove tiri, non dalla parte opposta"
         case .caddie: return "mentre tiri vedi dove va la pallina, fino al secondo rimbalzo"
+        case .portali: return "due portali: la pallina entra in uno ed esce dall'altro, con la stessa spinta"
+        case .pacman: return "i lati sono aperti: la pallina esce da una parte e rientra dall'altra"
+        case .timida: return "quando la pallina si avvicina, la buca fa un passo indietro (una volta per tiro)"
         }
     }
 
@@ -483,6 +550,26 @@ enum GolfRulesTest {
         let long = Golf.path(GolfBall(position: CGPoint(x: 100, y: 100), velocity: CGVector(dx: 1400, dy: 700), leftHole: true),
                              size: CGSize(width: 300, height: 200), holes: [], rules: lawn)
         check(!long.sunk && long.bounces.count == 2, "aim: two bounces \(long.bounces.count)")
+        // The portals: in one, out of the other with the same speed, and in again only once away.
+        var portaled = GolfRules(day: .portali)
+        portaled.portals = [CGPoint(x: 80, y: 50), CGPoint(x: 250, y: 150)]
+        var traveller = GolfBall(position: CGPoint(x: 50, y: 50), velocity: CGVector(dx: 300, dy: 0), leftHole: true)
+        for _ in 0..<10 { _ = Golf.advance(&traveller, dt: 1.0 / 60, size: CGSize(width: 400, height: 200), holes: [], rules: portaled) }
+        check(traveller.position.x > 250 && abs(traveller.position.y - 150) < 1 && traveller.velocity.dx > 0 && traveller.cushions == 0,
+              "through a portal: \(traveller)")
+        // Pac-Man: out of the right side, back in from the left, and no cushion.
+        var pac = GolfBall(position: CGPoint(x: 295, y: 100), velocity: CGVector(dx: 300, dy: 0), leftHole: true)
+        _ = Golf.advance(&pac, dt: 0.1, size: CGSize(width: 300, height: 200), holes: [], rules: GolfRules(day: .pacman))
+        check(pac.position.x < 40 && pac.velocity.dx > 0 && pac.cushions == 0, "Pac-Man sides: \(pac)")
+        // The shy hole steps aside, off the ball's line, on the side it leans to; by an edge, the other side.
+        let right = CGVector(dx: 300, dy: 0), field = CGSize(width: 300, height: 200)
+        let shy = lawn.shyStep(hole: CGPoint(x: 150, y: 110), ball: CGPoint(x: 120, y: 100), velocity: right, size: field)
+        let cornered = lawn.shyStep(hole: CGPoint(x: 150, y: 175), ball: CGPoint(x: 120, y: 172), velocity: right, size: field)
+        check(abs(shy.x - 150) < 0.5 && abs(shy.y - 150) < 0.5 && abs(cornered.y - 135) < 0.5, "the shy hole steps aside: \(shy) \(cornered)")
+        var portalRandom = GolfSeeded(state: 11)
+        let twoPortals = lawn.withPortals(size: CGSize(width: 360, height: 200), hole: CGPoint(x: 60, y: 100), using: &portalRandom).portals
+        check(twoPortals.count == 2 && twoPortals.allSatisfy { hypot($0.x - 60, $0.y - 100) > 70 }
+              && hypot(twoPortals[0].x - twoPortals[1].x, twoPortals[0].y - twoPortals[1].y) > 110, "portals placed: \(twoPortals)")
 
         // The same shot rolls farther on the ice than on the lawn, and stops later.
         func roll(_ rules: GolfRules) -> (distance: CGFloat, steps: Int) {

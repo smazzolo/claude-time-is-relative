@@ -15,6 +15,8 @@ struct GolfBall: Equatable {
     var leftHole = false
     /// Bounces off the edges in this shot: a hole after more of them is worth more.
     var cushions = 0
+    /// Just out of a portal (the portals' day): it goes in again only once away from both.
+    var inPortal = false
 }
 
 enum Golf {
@@ -231,6 +233,9 @@ final class GolfGame: ObservableObject {
     private var shotSpeed: CGFloat = 0
     /// The rainbow day's trail behind the ball (GolfDay.arcobaleno), the last 18 points.
     @Published private(set) var trail: [CGPoint] = []
+    /// The shy hole just stepped away: "🙈 Ops!" by it, for a moment. Once a shot.
+    @Published private(set) var shyAt: Double?
+    private var shyThisShot = false
     /// The game's way on the list, for the heat map in the dashboard (GolfTrace.swift).
     private var trace = GolfTraceRecorder()
 
@@ -256,6 +261,7 @@ final class GolfGame: ObservableObject {
                 rules.exactHole = playing.exact
                 rules = rules.withObstacles(GolfRound.obstacles(hole: n), size: size, hole: start)
                 var random = SystemRandomNumberGenerator()
+                if rules.day == .portali { rules = rules.withPortals(size: size, hole: start, using: &random) }
                 if GolfRound.ballAtRandom(hole: n), let elsewhere = rules.ballStart(size: size, hole: start, using: &random) {
                     ball = GolfBall(position: elsewhere, velocity: .zero, leftHole: true)
                     dotStillHeld = true
@@ -264,6 +270,8 @@ final class GolfGame: ObservableObject {
             } else { // the round played: a free game, with the combo's obstacles
                 roundHole = nil
                 rules = rules.withObstacles(GolfObstacle.count(combo: board.combo), size: size, hole: start)
+                var random = SystemRandomNumberGenerator()
+                if rules.day == .portali { rules = rules.withPortals(size: size, hole: start, using: &random) }
             }
             trace.begin(size: size, hole: start, field: rules.field)
         }
@@ -302,6 +310,7 @@ final class GolfGame: ObservableObject {
         trace.shot(from: b.position)
         shots += 1
         nearMissThisShot = false
+        shyThisShot = false
         NSSound(named: "Tink")?.play()
         lastTick = CACurrentMediaTime()
         timer?.invalidate()
@@ -337,6 +346,21 @@ final class GolfGame: ObservableObject {
         }
         ball = b
         trace.sample(b.position, last: b.velocity == .zero)
+        // The shy hole: once a shot, when the ball that left it comes near, it steps away.
+        if rules.day == .timida, !rules.pockets, !shyThisShot, wasAway, let h = hole,
+           hypot(b.position.x - h.x, b.position.y - h.y) < 46 {
+            shyThisShot = true
+            let step = rules.shyStep(hole: h, ball: b.position, velocity: b.velocity, size: size)
+            if step != h {
+                hole = step
+                let at = Date().timeIntervalSince1970
+                shyAt = at
+                NSSound(named: "Pop")?.play()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+                    if self?.shyAt == at { self?.shyAt = nil }
+                }
+            }
+        }
         // The rainbow day's trail: the last points of the way, one every other step.
         if rules.day == .arcobaleno, trail.last.map({ hypot($0.x - b.position.x, $0.y - b.position.y) > 7 }) ?? true {
             trail = Array((trail + [b.position]).suffix(18))
@@ -446,6 +470,8 @@ final class GolfGame: ObservableObject {
         roundHole = nil
         dotStillHeld = false
         trail = []
+        shyAt = nil
+        rules.portals = []
     }
 
     /// Where the shot being aimed would go, up to its second bounce: the aim's line, when the
@@ -702,6 +728,16 @@ struct GolfLayer: View {
                         .transition(.scale.combined(with: .opacity))
                         .allowsHitTesting(false)
                 }
+                if game.shyAt != nil, let hole = game.hole {
+                    Text("🙈 Ops!")
+                        .font(.system(size: 13, weight: .heavy, design: .rounded))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(Color(nsColor: .windowBackgroundColor).opacity(0.9)))
+                        .position(x: hole.x, y: max(12, hole.y - 26))
+                        .transition(.scale.combined(with: .opacity))
+                        .allowsHitTesting(false)
+                }
                 if let sunk = game.sunkAt {
                     HoleInOne(start: sunk, shots: game.shots, cushions: game.sunkCushions, result: game.result)
                 }
@@ -721,6 +757,7 @@ struct GolfLayer: View {
         }
         let s = CampoStyle(scheme)
         for o in rules.obstacles { draw(o, in: &ctx, s) }
+        drawPortalsAndSides(&ctx, size: size)
         for hole in game.targets {
             let r = rules.holeRadius
             let cup = Path(ellipseIn: CGRect(x: hole.x - r, y: hole.y - r * (rules.pockets ? 1 : 0.6), width: r * 2,
@@ -755,7 +792,7 @@ struct GolfLayer: View {
         if aimBounces || rules.day == .caddie, let path = game.aimPath(), path.points.count > 1 {
             // Where the ball would go, bounces and all, up to the second: fainter the farther.
             let n = path.points.count
-            for i in stride(from: 2, to: n, by: 2) {
+            for i in stride(from: 2, to: n, by: 2) where GolfLayer.near(path.points[i - 2], path.points[i]) {
                 var piece = Path()
                 piece.move(to: path.points[i - 2])
                 piece.addLine(to: path.points[i])
@@ -777,6 +814,30 @@ struct GolfLayer: View {
         ctx.stroke(shot, with: .color(color), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: [5, 5]))
     }
 
+    /// Two points of a way next to each other, not the two ends of a jump through a side or a portal.
+    static func near(_ a: CGPoint, _ b: CGPoint) -> Bool { hypot(a.x - b.x, a.y - b.y) < 80 }
+
+    /// The portals' day's two portals, blue and orange, and the Pac-Man day's open sides, dashed.
+    private func drawPortalsAndSides(_ ctx: inout GraphicsContext, size: CGSize) {
+        guard game.hole != nil else { return }
+        let colors = [Color(red: 0.2, green: 0.55, blue: 1), Color(red: 1, green: 0.55, blue: 0.1)]
+        for (i, p) in game.rules.portals.enumerated() {
+            let r = GolfRules.portalRadius
+            ctx.fill(Path(ellipseIn: CGRect(x: p.x - r - 4, y: p.y - r - 4, width: 2 * r + 8, height: 2 * r + 8)),
+                     with: .radialGradient(Gradient(colors: [colors[i].opacity(0.55), colors[i].opacity(0)]), center: p, startRadius: r * 0.4, endRadius: r + 4))
+            ctx.fill(Path(ellipseIn: CGRect(x: p.x - r * 0.55, y: p.y - r * 0.55, width: r * 1.1, height: r * 1.1)), with: .color(.black.opacity(0.6)))
+            ctx.stroke(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)), with: .color(colors[i]), lineWidth: 2.5)
+        }
+        if game.rules.wrapSides {
+            for x in [CGFloat(1.5), size.width - 1.5] {
+                var side = Path()
+                side.move(to: CGPoint(x: x, y: 4))
+                side.addLine(to: CGPoint(x: x, y: size.height - 4))
+                ctx.stroke(side, with: .color(Color(red: 1, green: 0.85, blue: 0.1)), style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [2, 7]))
+            }
+        }
+    }
+
     /// The rainbow day's marks: the trail and the shadow of the hop under the ball. Drawn with the
     /// rest, so only while the ball moves something changes.
     private func drawDay(_ ctx: inout GraphicsContext, size: CGSize) {
@@ -784,7 +845,7 @@ struct GolfLayer: View {
         let rules = game.rules
         if rules.day == .arcobaleno, let ball = game.ball {
             let way = game.trail + [ball.position], n = way.count
-            for i in 1..<max(1, n) {
+            for i in 1..<max(1, n) where GolfLayer.near(way[i - 1], way[i]) {
                 var piece = Path()
                 piece.move(to: way[i - 1])
                 piece.addLine(to: way[i])

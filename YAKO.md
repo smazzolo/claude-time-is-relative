@@ -267,6 +267,9 @@ Fatta di notte su richiesta di Nick, con le idee di un consulente esterno (gioco
   - 🕳️ buca XXL;
   - 🔄 fionda al contrario;
   - 📐 mira del caddie: mentre tiri vedi la strada della pallina, fino al secondo rimbalzo;
+  - 🌀 portali: due, blu e arancione; la pallina entra in uno ed esce dall'altro con la stessa spinta;
+  - 🕹️ Pac-Man: i lati sinistro e destro sono aperti, la pallina esce da una parte e rientra dall'altra;
+  - 🙈 buca timida: quando la pallina le arriva vicino, la buca si scansa di lato una volta per tiro, con un «Ops!»;
   - ⛳ giorno classico.
 
   Sono tutti numeri letti a inizio partita: a riposo non gira niente.
