@@ -260,6 +260,17 @@ Fatta di notte su richiesta di Nick, con le idee di un consulente esterno (gioco
 - **La striscia** in fondo al pannello ha un menu ⋯: sposta in alto o in basso, nascondi.
 - **Ace finte corrette:** con un tiro forte la palla attraversava la buca al primo passo e valeva hole in one.
 - **La card del minigolf** in Analytics è rifatta nello stile del campo, più corta, con i dettagli dietro i chip.
+- **I giorni del minigolf** (`GolfDay`): uno al giorno, uguale per tutto il giorno, segnato da un'emoji nella striscia e spiegato nel suo menu ⋯:
+  - 🌈 pallina arcobaleno: gira, saltella, lascia la scia e rimbalza di più;
+  - 🌬️ vento: una direzione del giorno, curva i tiri;
+  - 🧲 buca calamita;
+  - 🕳️ buca XXL;
+  - 🔄 fionda al contrario;
+  - 📐 mira del caddie: mentre tiri vedi la strada della pallina, fino al secondo rimbalzo;
+  - ⛳ giorno classico.
+
+  Sono tutti numeri letti a inizio partita: a riposo non gira niente.
+- **Mira con i rimbalzi:** nel menu ⋯ della striscia si accende per tutti i giorni (spenta di partenza: rende facili gli hole in one).
 
 ## Prestazioni
 
