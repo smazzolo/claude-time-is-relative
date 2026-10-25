@@ -1275,6 +1275,7 @@ struct SettingsView: View {
     @ObservedObject var prefs: Prefs
     @ObservedObject var phone: PhoneServer
     @State private var scriptNote: String?
+    @AppStorage(JohnCena.onKey) private var johnCena = true
 
     var body: some View {
         Form {
@@ -1329,12 +1330,13 @@ struct SettingsView: View {
                     Button("Mostra la cartella dei file live") { prefs.openLiveFolder(store.dir) }
                         .dwellClick { prefs.openLiveFolder(store.dir) }
                 }
+                Toggle("Esultanza di John Cena quando fai buca", isOn: $johnCena)
                 HStack {
                     Button("Cartella dei suoni") {
                         try? FileManager.default.createDirectory(at: JohnCena.soundsDir, withIntermediateDirectories: true)
                         NSWorkspace.shared.activateFileViewerSelecting([JohnCena.soundsDir])
                     }
-                    Button("Prova l'esultanza") { JohnCena.cheer(level: 3) }
+                    Button("Prova l'esultanza") { JohnCena.cheer(level: 3, always: true) }
                 }
                 Text("Metti in questa cartella un tuo audio chiamato john-cena (mp3, m4a, wav o aiff): lo sentirai quando fai buca.")
                     .font(.system(size: 11)).foregroundStyle(.secondary)

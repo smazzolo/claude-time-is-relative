@@ -435,6 +435,26 @@ enum GolfRulesTest {
         check(played.record(round, shots: 1, cushions: 0).shots.count == 18 && played.rounds.count == 1, "no hole 19")
         check(played.round(day.addingTimeInterval(86400)).nextHole == 1, "a new round the next day")
 
+        // The back nine: from hole 10 the cushions are exact, one more is a penalty stroke on the card.
+        check(!GolfRound.exact(hole: 9) && GolfRound.exact(hole: 10) && GolfRound.exact(hole: 18)
+              && GolfRound.penalty(hole: 9, target: 2, cushions: 7) == 0 && GolfRound.penalty(hole: 12, target: 3, cushions: 3) == 0
+              && GolfRound.penalty(hole: 12, target: 3, cushions: 4) == 1 && GolfRound.penalty(hole: 18, target: 0, cushions: 1) == 1,
+              "exact cushions from hole 10")
+        var back = GolfRoundCard(round)
+        for _ in 0..<9 { back.record(shots: 2, cushions: 1) }
+        back.record(shots: 2, cushions: 5, penalty: 1)
+        check(back.shots[9] == 3 && back.penalty(hole: 10) == 1 && back.penalty(hole: 9) == 0 && back.overPar == -9
+              && back.penalties?.count == 10, "a penalty stroke: \(back.shots), \(String(describing: back.penalties))")
+        // A card saved before the back nine was exact still reads, with no penalties.
+        let old = "{\"day\":\"2026-10-25\",\"needs\":\(round.needs),\"shots\":[2,0],\"cushions\":[1,0]}"
+        if var saved = try? JSONDecoder().decode(GolfRoundCard.self, from: Data(old.utf8)) {
+            check(saved.penalties == nil && saved.penalty(hole: 1) == 0 && saved.nextHole == 3, "an old card")
+            saved.record(shots: 1, cushions: 0, penalty: 1)
+            check(saved.penalties == [0, 0, 1] && saved.shots == [2, 0, 2], "an old card goes on: \(saved.shots)")
+        } else {
+            check(false, "an old card does not read")
+        }
+
         // From hole 6 the ball starts somewhere at random: inside, away from the hole and the obstacles.
         for _ in 0..<20 {
             let start = placedRules(placed).ballStart(size: size, hole: hole, using: &random)

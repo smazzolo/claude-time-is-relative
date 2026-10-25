@@ -156,7 +156,9 @@ struct MinigolfCard: View {
                 HStack(spacing: 0) {
                     VStack(spacing: 0) {
                         row("Chieste", height: 24, next: next, s) { i in
-                            Text(card.needs.indices.contains(i) ? "\(card.needs[i])" : "–").font(CampoFont.display(13)).foregroundStyle(s.ink)
+                            // From hole 10 the cushions are exact: "=3".
+                            Text(card.needs.indices.contains(i) ? (GolfRound.exact(hole: i + 1) ? "=" : "") + "\(card.needs[i])" : "–")
+                                .font(CampoFont.display(13)).foregroundStyle(s.ink)
                         }
                         Rectangle().fill(s.line).frame(height: 1)
                         row("Ostacoli", height: 16, next: next, s) { i in
@@ -176,7 +178,9 @@ struct MinigolfCard: View {
                         Rectangle().fill(s.line).frame(height: 1)
                         row("Sponde", height: 22, next: next, s) { i in
                             if i < card.shots.count, card.shots[i] > 0 {
-                                Text("\(card.cushions[i])").font(CampoFont.display(12, .semibold)).foregroundStyle(s.muted)
+                                // Too many on an exact hole: red, the stroke it cost is already in the shots.
+                                Text("\(card.cushions[i])").font(CampoFont.display(12, .semibold))
+                                    .foregroundStyle(card.penalty(hole: i + 1) > 0 ? s.flag : s.muted)
                             }
                         }
                     }
@@ -188,7 +192,7 @@ struct MinigolfCard: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
             (Text(roundLine(card) + " ").font(CampoFont.text(12, .semibold)).foregroundStyle(s.ink)
-             + Text("Cerchio: sotto il par (due: ace). Quadrato: sopra. Trattino: pallina lasciata lì. Dalla buca 6 la palla parte a caso.")
+             + Text("Cerchio: sotto il par (due: ace). Quadrato: sopra. Trattino: pallina lasciata lì. Dalla buca 6 la palla parte a caso. Dalla 10 le sponde sono esatte (=): una in più vale un colpo in più, in rosso.")
                 .font(CampoFont.text(12)).foregroundStyle(s.muted))
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -200,7 +204,9 @@ struct MinigolfCard: View {
             return "Giro finito: \(CampoData.signed(card.overPar, par: true)) sul par, \(card.holesMade) buche fatte su \(GolfRound.holes). \(quip(card.overPar, card.holesMade)) Domani c'è un giro nuovo."
         }
         let need = card.needs.indices.contains(next - 1) ? card.needs[next - 1] : 0, blocks = GolfRound.obstacles(hole: next)
-        let asks = (need == 0 ? "nessuna sponda chiesta" : "chiede \(need) \(need == 1 ? "sponda" : "sponde")")
+        let exact = GolfRound.exact(hole: next)
+        let asks = (need == 0 ? (exact ? "va dritta, senza sponde" : "nessuna sponda chiesta")
+                    : "chiede \(Golf.cushions(need, exact: exact))")
             + (blocks == 0 ? "" : ", \(blocks) \(blocks == 1 ? "ostacolo" : "ostacoli")")
         if card.shots.isEmpty { return "Il giro di oggi parte dalla buca 1: \(asks)." }
         let score = card.holesMade == 0 ? "Ancora nessuna buca fatta" : "\(CampoData.signed(card.overPar, par: true)) sul par con \(card.holesMade) buche fatte"

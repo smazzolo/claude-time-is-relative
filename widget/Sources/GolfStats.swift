@@ -87,6 +87,8 @@ struct GolfResult: Equatable {
     /// The hole of the round of the day this game was (from 1), and the round's card after it.
     var roundHole: Int? = nil
     var round: GolfRoundCard? = nil
+    /// The cushions that hole wanted on this course (on the back nine, exactly).
+    var roundTarget = 0
 }
 
 struct GolfAchievement: Identifiable {
@@ -99,8 +101,9 @@ struct GolfAchievement: Identifiable {
 
 /// The round of the day: 18 holes, each asking for 0 to 5 cushions, drawn from the day itself (the
 /// same all day, new at midnight). A hole drops only off at least that many cushions in the shot;
-/// from hole 6 the course has obstacles and the ball starts somewhere at random. Once the 18 are
-/// played the game is free until the next day.
+/// from hole 6 the course has obstacles and the ball starts somewhere at random; on the back nine
+/// (from hole 10) the cushions must be exact, and each one more costs a stroke on the card. Once the
+/// 18 are played the game is free until the next day.
 struct GolfRound: Equatable {
     static let holes = 18
     static let maxCushions = 5
@@ -119,6 +122,13 @@ struct GolfRound: Equatable {
     static func ballAtRandom(hole: Int) -> Bool { hole >= 6 }
     /// Shots gone wrong in a hole of the round before the way out to the classic game shows.
     static let missesBeforeClassic = 4
+
+    /// The back nine, from hole 10: the cushions must be exact. The ball still drops only off at
+    /// least that many; more than that is a penalty stroke (`target` is what the course asks, at
+    /// least 1 on the billiards).
+    static let exactFrom = 10
+    static func exact(hole: Int) -> Bool { hole >= exactFrom }
+    static func penalty(hole: Int, target: Int, cushions: Int) -> Int { exact(hole: hole) && cushions != target ? 1 : 0 }
 }
 
 /// The hole of the round of the day a game plays (from 1).
@@ -126,6 +136,7 @@ struct GolfRoundHole: Equatable {
     let round: GolfRound
     let hole: Int
     var cushions: Int { round.needs.indices.contains(hole - 1) ? round.needs[hole - 1] : 0 }
+    var exact: Bool { GolfRound.exact(hole: hole) }
 }
 
 /// A round as played, kept for good: the cushions each hole asked for and, hole by hole, the shots
@@ -135,6 +146,9 @@ struct GolfRoundCard: Codable, Equatable {
     var needs: [Int]
     var shots: [Int] = []
     var cushions: [Int] = []
+    /// Penalty strokes hole by hole (1: more cushions than an exact hole wanted), already counted
+    /// in `shots` as in golf. Missing in the cards saved before the back nine was exact.
+    var penalties: [Int]?
 
     init(_ round: GolfRound) {
         day = round.day
@@ -148,11 +162,15 @@ struct GolfRoundCard: Codable, Equatable {
     /// Against par 3, over the holes made.
     var overPar: Int { shots.filter { $0 > 0 }.reduce(0) { $0 + $1 - GolfPar.par } }
 
-    mutating func record(shots: Int, cushions: Int) {
+    mutating func record(shots: Int, cushions: Int, penalty: Int = 0) {
         guard !done else { return }
-        self.shots.append(shots)
+        penalties = (penalties ?? Array(repeating: 0, count: self.shots.count)) + [penalty]
+        self.shots.append(shots + penalty)
         self.cushions.append(cushions)
     }
+
+    /// The penalty strokes of a hole (from 1).
+    func penalty(hole: Int) -> Int { penalties.flatMap { $0.indices.contains(hole - 1) ? $0[hole - 1] : nil } ?? 0 }
 }
 
 /// The same numbers from the same seed (SplitMix64): the round of a day, and the selftest.
@@ -186,13 +204,13 @@ struct GolfStats {
     }
 
     /// Writes a hole into the card of that round (the one of the day the game started).
-    mutating func record(_ round: GolfRound, shots: Int, cushions: Int) -> GolfRoundCard {
+    mutating func record(_ round: GolfRound, shots: Int, cushions: Int, penalty: Int = 0) -> GolfRoundCard {
         if let i = rounds.lastIndex(where: { $0.day == round.day }) {
-            rounds[i].record(shots: shots, cushions: cushions)
+            rounds[i].record(shots: shots, cushions: cushions, penalty: penalty)
             return rounds[i]
         }
         var card = GolfRoundCard(round)
-        card.record(shots: shots, cushions: cushions)
+        card.record(shots: shots, cushions: cushions, penalty: penalty)
         rounds.append(card)
         return card
     }
