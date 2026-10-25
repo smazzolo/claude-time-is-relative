@@ -212,8 +212,11 @@ final class GolfGame: ObservableObject {
     /// are played until tomorrow.
     @Published private(set) var roundHole: GolfRoundHole?
     /// Where the ball can drop: the billiards' six pockets (at the list's edges, as it is now), or
-    /// the hole where the dot was.
-    var targets: [CGPoint] { rules.pockets ? rules.pocketCenters(size) : hole.map { [$0] } ?? [] }
+    /// the hole where the dot was. None between games: the pockets are not drawn on a list at rest.
+    var targets: [CGPoint] {
+        guard let hole else { return [] }
+        return rules.pockets ? rules.pocketCenters(size) : [hole]
+    }
     var size: CGSize = .zero
     private var gameStart: Double?
     private var totalCushions = 0
@@ -510,6 +513,7 @@ struct GolfBoardSlot: View {
             strip(0)
             strip(1)
             strip(2)
+            strip(3)
         }
         .font(.system(size: 10.5, weight: .semibold, design: .rounded))
         .foregroundStyle(.secondary)
@@ -524,8 +528,11 @@ struct GolfBoardSlot: View {
 
     /// 0: all of it; 1: without the challenge; 2: short, without the record (or, in the round, the
     /// streak), its words free to shrink.
+    /// 0: all of it; 1: without the challenge; 2: short, the round's hole in few words, without the
+    /// record (or the streak); 3: the same, its words free to shrink. The course's name stays whole
+    /// down to 2.
     private func strip(_ level: Int) -> some View {
-        let whole = level < 2
+        let whole = level < 3, short = level >= 2
         return HStack(spacing: 10) {
             // The course and the club: a click picks the course of the next game.
             Button { game.switchField() } label: {
@@ -537,13 +544,13 @@ struct GolfBoardSlot: View {
             .reportsClickFrame() // in the panel, the clicks reach only the frames reported
             if let playing = game.roundHole {
                 // The round of the day first: the hole and its cushions.
-                Text("⛳ Buca \(playing.hole)/\(GolfRound.holes) · \(Golf.cushions(game.rules.cushionsAsked, exact: playing.exact))"
+                Text(short ? shortHole(playing) : "⛳ Buca \(playing.hole)/\(GolfRound.holes) · \(Golf.cushions(game.rules.cushionsAsked, exact: playing.exact))"
                      + (playing.exact ? ", o −\(GolfRound.pointsPerCushionOff) a sponda" : ""))
                     .lineLimit(1).fixedSize(horizontal: whole, vertical: false).layoutPriority(1)
                     .help("Il giro del giorno: 18 buche. Fino alla 9 la buca entra solo con almeno quelle sponde nel tiro. Dalla 6 ostacoli e palla a caso. Dalla 10 la palla entra sempre, ma le sponde vanno fatte esatte: ogni sponda in più o in meno vale −50 punti. Domani un giro nuovo")
-                if whole { Text("🔥 \(game.board.streak) di fila").lineLimit(1) }
+                if !short { Text("🔥 \(game.board.streak) di fila").lineLimit(1) }
             } else {
-                if whole { Text("🏆 \(game.board.record) sponde").fixedSize() }
+                if !short { Text("🏆 \(game.board.record) sponde").fixedSize() }
                 // With the combo next to it, short, so the challenge keeps its room.
                 Text("🔥 \(game.board.streak) di fila" + (game.board.combo > 0 ? " · 🎯 \(game.board.combo)" : ""))
                     .lineLimit(1).fixedSize(horizontal: whole, vertical: false)
@@ -552,6 +559,13 @@ struct GolfBoardSlot: View {
             }
             boardMenu
         }
+    }
+
+    /// "⛳ 12/18 · 3 esatte", "⛳ 4/18 · 2 sponde", "⛳ 15/18 · dritta".
+    private func shortHole(_ playing: GolfRoundHole) -> String {
+        let n = game.rules.cushionsAsked
+        let what = playing.exact ? (n == 0 ? "dritta" : "\(n) \(n == 1 ? "esatta" : "esatte")") : Golf.cushions(n)
+        return "⛳ \(playing.hole)/\(GolfRound.holes) · \(what)"
     }
 
     /// The line's ⋯: to the top or the foot of the list, hidden, or back again; and the challenge.
