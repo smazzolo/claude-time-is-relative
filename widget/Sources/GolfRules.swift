@@ -16,8 +16,10 @@ struct GolfRules: Equatable {
     /// This game's obstacles (GolfObstacle): from hole 6 of the round of the day, or, in a free
     /// game, from the combo (none under 5 holes in one in a row).
     var obstacles: [GolfObstacle] = []
-    /// The cushions the hole of the round of the day asks for (GolfRound).
+    /// The cushions the hole of the round of the day asks for (GolfRound), and whether exactly
+    /// (the back nine: the ball drops anyway, the cushions off cost points).
     var holeCushions = 0
+    var exactHole = false
 
     /// The fastest launch: the strong club shoots longer.
     var maxSpeed: CGFloat { strongClub ? 2100 : 1500 }
@@ -60,8 +62,11 @@ struct GolfRules: Equatable {
     var holeRadius: CGFloat { field == .biliardo ? 11 : 14 }
     /// On the ice a ball faster than this jumps over the hole.
     var captureSpeed: CGFloat? { field == .ghiaccio ? 900 : nil }
-    /// On the billiards a pocket counts only off a cushion; in the round, off the hole's cushions.
-    var cushionsNeeded: Int { max(field == .biliardo ? 1 : 0, holeCushions) }
+    /// What the course asks for: the hole's cushions, at least 1 on the billiards.
+    var cushionsAsked: Int { max(field == .biliardo ? 1 : 0, holeCushions) }
+    /// Off fewer cushions the ball does not drop: on the billiards 1; on the round's front nine the
+    /// hole's cushions; on its back nine no more than the course's own (the ball drops anyway there).
+    var cushionsNeeded: Int { exactHole ? (field == .biliardo ? 1 : 0) : cushionsAsked }
     /// The billiards has six pockets; the other courses one hole, where the dot was.
     var pockets: Bool { field == .biliardo }
 
@@ -435,22 +440,36 @@ enum GolfRulesTest {
         check(played.record(round, shots: 1, cushions: 0).shots.count == 18 && played.rounds.count == 1, "no hole 19")
         check(played.round(day.addingTimeInterval(86400)).nextHole == 1, "a new round the next day")
 
-        // The back nine: from hole 10 the cushions are exact, one more is a penalty stroke on the card.
+        // The back nine: from hole 10 the ball drops anyway, also off fewer cushions; each one off the
+        // exact number, more or fewer, makes the hole worth minus 50 points.
         check(!GolfRound.exact(hole: 9) && GolfRound.exact(hole: 10) && GolfRound.exact(hole: 18)
-              && GolfRound.penalty(hole: 9, target: 2, cushions: 7) == 0 && GolfRound.penalty(hole: 12, target: 3, cushions: 3) == 0
-              && GolfRound.penalty(hole: 12, target: 3, cushions: 4) == 1 && GolfRound.penalty(hole: 18, target: 0, cushions: 1) == 1,
-              "exact cushions from hole 10")
+              && GolfRound.offBy(hole: 9, target: 2, cushions: 7) == 0 && GolfRound.offBy(hole: 12, target: 3, cushions: 3) == 0
+              && GolfRound.offBy(hole: 12, target: 3, cushions: 4) == 1 && GolfRound.offBy(hole: 12, target: 5, cushions: 3) == 2
+              && GolfRound.offBy(hole: 18, target: 0, cushions: 1) == 1, "exact cushions from hole 10")
+        var exact = GolfRules()
+        exact.holeCushions = 3
+        exact.exactHole = true
+        var none = GolfBall(position: CGPoint(x: 20, y: 50), velocity: CGVector(dx: 400, dy: 0), leftHole: true)
+        check(Golf.advance(&none, dt: 0.1, size: CGSize(width: 3000, height: 100), holes: [CGPoint(x: 40, y: 51)], rules: exact) != nil
+              && exact.cushionsNeeded == 0 && exact.cushionsAsked == 3, "an exact hole drops off fewer cushions too")
+        var exactPool = GolfRules(field: .biliardo)
+        exactPool.exactHole = true
+        check(exactPool.cushionsNeeded == 1 && exactPool.cushionsAsked == 1, "an exact pocket still wants a cushion")
         var back = GolfRoundCard(round)
         for _ in 0..<9 { back.record(shots: 2, cushions: 1) }
-        back.record(shots: 2, cushions: 5, penalty: 1)
-        check(back.shots[9] == 3 && back.penalty(hole: 10) == 1 && back.penalty(hole: 9) == 0 && back.overPar == -9
-              && back.penalties?.count == 10, "a penalty stroke: \(back.shots), \(String(describing: back.penalties))")
-        // A card saved before the back nine was exact still reads, with no penalties.
+        back.record(shots: 2, cushions: 1, offBy: 2)
+        check(back.shots[9] == 2 && back.offBy(hole: 10) == 2 && back.offBy(hole: 9) == 0 && back.overPar == -10
+              && back.pointsLost == 100 && back.offBy?.count == 10, "cushions off: \(String(describing: back.offBy))")
+        var scored = GolfStats()
+        check(scored.finish(start: 0, end: 5, shots: 1, sunk: true, cushions: 3, totalCushions: 3, nearMisses: 0, offBy: 2).record.points == -100
+              && scored.finish(start: 0, end: 5, shots: 1, sunk: true, cushions: 3, totalCushions: 3, nearMisses: 0).record.points > 0,
+              "an exact hole missed: minus 50 points a cushion")
+        // A card saved before the back nine was exact still reads, with nothing off.
         let old = "{\"day\":\"2026-10-25\",\"needs\":\(round.needs),\"shots\":[2,0],\"cushions\":[1,0]}"
         if var saved = try? JSONDecoder().decode(GolfRoundCard.self, from: Data(old.utf8)) {
-            check(saved.penalties == nil && saved.penalty(hole: 1) == 0 && saved.nextHole == 3, "an old card")
-            saved.record(shots: 1, cushions: 0, penalty: 1)
-            check(saved.penalties == [0, 0, 1] && saved.shots == [2, 0, 2], "an old card goes on: \(saved.shots)")
+            check(saved.offBy == nil && saved.offBy(hole: 1) == 0 && saved.pointsLost == 0 && saved.nextHole == 3, "an old card")
+            saved.record(shots: 1, cushions: 0, offBy: 1)
+            check(saved.offBy == [0, 0, 1] && saved.shots == [2, 0, 1] && saved.pointsLost == 50, "an old card goes on: \(saved.shots)")
         } else {
             check(false, "an old card does not read")
         }

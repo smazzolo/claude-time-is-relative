@@ -27,6 +27,9 @@ enum Golf {
         advance(&ball, dt: dt, size: size, holes: [hole], rules: GolfRules()) != nil
     }
 
+    /// "+200 punti", "−100 punti".
+    static func points(_ n: Int) -> String { n < 0 ? "−\(-n) punti" : "+\(n) punti" }
+
     /// "1 sponda", "3 sponde"; on the back nine "1 sponda esatta", "3 sponde esatte".
     static func cushions(_ n: Int, exact: Bool = false) -> String {
         if n == 0 { return exact ? "nessuna sponda, dritta" : "nessuna sponda" }
@@ -243,6 +246,7 @@ final class GolfGame: ObservableObject {
                 let playing = GolfRoundHole(round: GolfRound(day: card.day, needs: card.needs), hole: n)
                 roundHole = playing
                 rules.holeCushions = playing.cushions
+                rules.exactHole = playing.exact
                 rules = rules.withObstacles(GolfRound.obstacles(hole: n), size: size, hole: start)
                 var random = SystemRandomNumberGenerator()
                 if GolfRound.ballAtRandom(hole: n), let elsewhere = rules.ballStart(size: size, hole: start, using: &random) {
@@ -362,15 +366,15 @@ final class GolfGame: ObservableObject {
         guard let start = gameStart, shots > 0 else { return nil }
         gameStart = nil
         var stats = GolfStats.load()
+        // On the back nine of the round each cushion off the exact number costs 50 points.
+        let off = sunk ? roundHole.map { GolfRound.offBy(hole: $0.hole, target: rules.cushionsAsked, cushions: cushions) } ?? 0 : 0
         var r = stats.finish(start: start, end: Date().timeIntervalSince1970, shots: shots, sunk: sunk,
-                             cushions: cushions, totalCushions: totalCushions, nearMisses: nearMisses)
+                             cushions: cushions, totalCushions: totalCushions, nearMisses: nearMisses, offBy: off)
         r.obstacles = rules.obstacles.count
+        r.roundTarget = rules.cushionsAsked
         if let playing = roundHole, GolfRules.debugHole == nil {
-            // On the back nine a cushion more than the exact ones is a penalty stroke.
-            let penalty = sunk ? GolfRound.penalty(hole: playing.hole, target: rules.cushionsNeeded, cushions: cushions) : 0
             r.roundHole = playing.hole
-            r.roundTarget = rules.cushionsNeeded
-            r.round = stats.record(playing.round, shots: sunk ? shots : 0, cushions: sunk ? cushions : 0, penalty: penalty)
+            r.round = stats.record(playing.round, shots: sunk ? shots : 0, cushions: sunk ? cushions : 0, offBy: off)
         }
         stats.save()
         board = GolfBoard(stats)
@@ -399,6 +403,7 @@ final class GolfGame: ObservableObject {
         guard canGoClassic else { return }
         roundHole = nil
         rules.holeCushions = 0
+        rules.exactHole = false
         rules.obstacles = []
     }
 
@@ -524,9 +529,10 @@ struct GolfBoardSlot: View {
             .reportsClickFrame() // in the panel, the clicks reach only the frames reported
             if let playing = game.roundHole {
                 // The round of the day first: the hole and its cushions.
-                Text("⛳ Buca \(playing.hole)/\(GolfRound.holes) · \(Golf.cushions(game.rules.cushionsNeeded, exact: playing.exact))")
+                Text("⛳ Buca \(playing.hole)/\(GolfRound.holes) · \(Golf.cushions(game.rules.cushionsAsked, exact: playing.exact))"
+                     + (playing.exact ? ", o −\(GolfRound.pointsPerCushionOff) a sponda" : ""))
                     .lineLimit(1).fixedSize(horizontal: whole, vertical: false).layoutPriority(1)
-                    .help("Il giro del giorno: 18 buche, e ognuna entra solo con almeno quelle sponde nel tiro. Dalla 6 ostacoli e palla a caso. Dalla 10 le sponde sono esatte: una in più vale un colpo in più. Domani un giro nuovo")
+                    .help("Il giro del giorno: 18 buche. Fino alla 9 la buca entra solo con almeno quelle sponde nel tiro. Dalla 6 ostacoli e palla a caso. Dalla 10 la palla entra sempre, ma le sponde vanno fatte esatte: ogni sponda in più o in meno vale −50 punti. Domani un giro nuovo")
                 if whole { Text("🔥 \(game.board.streak) di fila").lineLimit(1) }
             } else {
                 if whole { Text("🏆 \(game.board.record) sponde").fixedSize() }
@@ -651,15 +657,15 @@ struct GolfLayer: View {
                 ctx.stroke(cup, with: .color(.secondary.opacity(0.5)), lineWidth: 1) // seen on the dark felt too
             } else {
                 ctx.draw(Text("⛳").font(.system(size: 15)), at: CGPoint(x: hole.x + 6, y: hole.y - 13))
-                if let playing = game.roundHole, rules.cushionsNeeded > 0 || playing.exact {
-                    tag(Golf.cushions(rules.cushionsNeeded, exact: playing.exact), at: CGPoint(x: hole.x, y: hole.y + 15), in: &ctx, size: size)
+                if let playing = game.roundHole, rules.cushionsAsked > 0 || playing.exact {
+                    tag(Golf.cushions(rules.cushionsAsked, exact: playing.exact), at: CGPoint(x: hole.x, y: hole.y + 15), in: &ctx, size: size)
                 }
             }
         }
         // In the round, while the ball rolls: its cushions so far against the ones the hole wants;
         // on the back nine red once they are too many.
-        if let playing = game.roundHole, rules.cushionsNeeded > 0 || playing.exact, let ball = game.ball, ball.velocity != .zero {
-            let need = rules.cushionsNeeded
+        if let playing = game.roundHole, rules.cushionsAsked > 0 || playing.exact, let ball = game.ball, ball.velocity != .zero {
+            let need = rules.cushionsAsked
             tag("\(playing.exact ? ball.cushions : min(ball.cushions, need))/\(need)", at: CGPoint(x: ball.position.x, y: ball.position.y - 15),
                 in: &ctx, size: size, done: playing.exact ? ball.cushions == need : ball.cushions >= need, over: playing.exact && ball.cushions > need)
         }
@@ -733,15 +739,15 @@ struct HoleInOne: View {
     /// Under the title: par, points, streak, and the news of the hole.
     private var details: [String] {
         guard let r = result else { return [] }
-        var line = ["\(r.par)", "+\(r.record.points) punti"]
+        var line = ["\(r.par)", Golf.points(r.record.points)]
         if r.streak >= 2 { line.append("🔥 \(r.streak) di fila") }
         var out = [line.joined(separator: "   ")]
         if r.newCushionRecord { out.append("🏆 Nuovo record di sponde!") }
         if r.challengeDone { out.append("📅 Sfida del giorno vinta!") }
         if let hole = r.roundHole, let card = r.round {
-            if card.penalty(hole: hole) > 0, card.cushions.indices.contains(hole - 1) {
+            if card.offBy(hole: hole) > 0, card.cushions.indices.contains(hole - 1) {
                 let instead = r.roundTarget == 0 ? "andare dritta" : Golf.cushions(r.roundTarget, exact: true)
-                out.append("⛳ \(Golf.cushions(card.cushions[hole - 1])) invece di \(instead): +1 colpo")
+                out.append("⛳ \(Golf.cushions(card.cushions[hole - 1])) invece di \(instead): \(Golf.points(r.record.points))")
             }
             out.append(roundNews(hole, card))
             if r.combo >= 2 { out.append("🎯 Combo \(r.combo)") } // in the round the obstacles come from the hole

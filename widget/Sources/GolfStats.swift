@@ -123,12 +123,13 @@ struct GolfRound: Equatable {
     /// Shots gone wrong in a hole of the round before the way out to the classic game shows.
     static let missesBeforeClassic = 4
 
-    /// The back nine, from hole 10: the cushions must be exact. The ball still drops only off at
-    /// least that many; more than that is a penalty stroke (`target` is what the course asks, at
-    /// least 1 on the billiards).
+    /// The back nine, from hole 10: the cushions must be exact. The ball drops anyway, also off
+    /// fewer; each cushion off the number, more or fewer, turns the hole's points into minus 50
+    /// apiece (`target` is what the course asks, at least 1 on the billiards).
     static let exactFrom = 10
+    static let pointsPerCushionOff = 50
     static func exact(hole: Int) -> Bool { hole >= exactFrom }
-    static func penalty(hole: Int, target: Int, cushions: Int) -> Int { exact(hole: hole) && cushions != target ? 1 : 0 }
+    static func offBy(hole: Int, target: Int, cushions: Int) -> Int { exact(hole: hole) ? abs(cushions - target) : 0 }
 }
 
 /// The hole of the round of the day a game plays (from 1).
@@ -146,9 +147,9 @@ struct GolfRoundCard: Codable, Equatable {
     var needs: [Int]
     var shots: [Int] = []
     var cushions: [Int] = []
-    /// Penalty strokes hole by hole (1: more cushions than an exact hole wanted), already counted
-    /// in `shots` as in golf. Missing in the cards saved before the back nine was exact.
-    var penalties: [Int]?
+    /// Hole by hole, how many cushions the shot that went in was off an exact hole's number (0 on
+    /// the front nine): minus 50 points each. Missing in the cards saved before the back nine was exact.
+    var offBy: [Int]?
 
     init(_ round: GolfRound) {
         day = round.day
@@ -162,15 +163,17 @@ struct GolfRoundCard: Codable, Equatable {
     /// Against par 3, over the holes made.
     var overPar: Int { shots.filter { $0 > 0 }.reduce(0) { $0 + $1 - GolfPar.par } }
 
-    mutating func record(shots: Int, cushions: Int, penalty: Int = 0) {
+    mutating func record(shots: Int, cushions: Int, offBy off: Int = 0) {
         guard !done else { return }
-        penalties = (penalties ?? Array(repeating: 0, count: self.shots.count)) + [penalty]
-        self.shots.append(shots + penalty)
+        offBy = (offBy ?? Array(repeating: 0, count: self.shots.count)) + [off]
+        self.shots.append(shots)
         self.cushions.append(cushions)
     }
 
-    /// The penalty strokes of a hole (from 1).
-    func penalty(hole: Int) -> Int { penalties.flatMap { $0.indices.contains(hole - 1) ? $0[hole - 1] : nil } ?? 0 }
+    /// The cushions a hole (from 1) was off its exact number.
+    func offBy(hole: Int) -> Int { offBy.flatMap { $0.indices.contains(hole - 1) ? $0[hole - 1] : nil } ?? 0 }
+    /// The points the wrong cushions took away, over the round.
+    var pointsLost: Int { (offBy ?? []).reduce(0, +) * GolfRound.pointsPerCushionOff }
 }
 
 /// The same numbers from the same seed (SplitMix64): the round of a day, and the selftest.
@@ -204,13 +207,13 @@ struct GolfStats {
     }
 
     /// Writes a hole into the card of that round (the one of the day the game started).
-    mutating func record(_ round: GolfRound, shots: Int, cushions: Int, penalty: Int = 0) -> GolfRoundCard {
+    mutating func record(_ round: GolfRound, shots: Int, cushions: Int, offBy: Int = 0) -> GolfRoundCard {
         if let i = rounds.lastIndex(where: { $0.day == round.day }) {
-            rounds[i].record(shots: shots, cushions: cushions, penalty: penalty)
+            rounds[i].record(shots: shots, cushions: cushions, offBy: offBy)
             return rounds[i]
         }
         var card = GolfRoundCard(round)
-        card.record(shots: shots, cushions: cushions, penalty: penalty)
+        card.record(shots: shots, cushions: cushions, offBy: offBy)
         rounds.append(card)
         return card
     }
@@ -309,13 +312,18 @@ struct GolfStats {
     // MARK: - a game ends
 
     /// Adds the game and says what it was worth.
+    /// `offBy`: the cushions an exact hole of the round was off; then the hole is worth minus 50
+    /// points apiece instead of its own.
     mutating func finish(start: Double, end: Double, shots: Int, sunk: Bool, cushions: Int,
-                         totalCushions: Int, nearMisses: Int) -> GolfResult {
+                         totalCushions: Int, nearMisses: Int, offBy: Int = 0) -> GolfResult {
         let before = streak
         let oldBest = bestCushions
         var game = GolfRecord(start: start, end: end, shots: shots, sunk: sunk, cushions: sunk ? cushions : 0,
                               totalCushions: totalCushions, nearMisses: nearMisses, points: 0)
-        if sunk { game.points = GolfPar.points(shots: shots, cushions: cushions, streakBefore: before) }
+        if sunk {
+            game.points = offBy > 0 ? -GolfRound.pointsPerCushionOff * offBy
+                : GolfPar.points(shots: shots, cushions: cushions, streakBefore: before)
+        }
         games.append(game)
         let now = streak
         let today = GolfStats.dayKey(Date(timeIntervalSince1970: end))

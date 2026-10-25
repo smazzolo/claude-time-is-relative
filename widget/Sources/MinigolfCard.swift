@@ -178,9 +178,9 @@ struct MinigolfCard: View {
                         Rectangle().fill(s.line).frame(height: 1)
                         row("Sponde", height: 22, next: next, s) { i in
                             if i < card.shots.count, card.shots[i] > 0 {
-                                // Too many on an exact hole: red, the stroke it cost is already in the shots.
+                                // Off an exact hole's number: red, minus 50 points a cushion.
                                 Text("\(card.cushions[i])").font(CampoFont.display(12, .semibold))
-                                    .foregroundStyle(card.penalty(hole: i + 1) > 0 ? s.flag : s.muted)
+                                    .foregroundStyle(card.offBy(hole: i + 1) > 0 ? s.flag : s.muted)
                             }
                         }
                     }
@@ -192,7 +192,7 @@ struct MinigolfCard: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
             (Text(roundLine(card) + " ").font(CampoFont.text(12, .semibold)).foregroundStyle(s.ink)
-             + Text("Cerchio: sotto il par (due: ace). Quadrato: sopra. Trattino: pallina lasciata lì. Dalla buca 6 la palla parte a caso. Dalla 10 le sponde sono esatte (=): una in più vale un colpo in più, in rosso.")
+             + Text("Cerchio: sotto il par (due: ace). Quadrato: sopra. Trattino: pallina lasciata lì. Dalla buca 6 la palla parte a caso. Dalla 10 la palla entra sempre, ma le sponde vanno fatte esatte (=): ogni sponda in più o in meno vale −\(GolfRound.pointsPerCushionOff) punti, e la buca sbagliata è in rosso.")
                 .font(CampoFont.text(12)).foregroundStyle(s.muted))
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -200,8 +200,9 @@ struct MinigolfCard: View {
 
     /// Where the round stands, in a sentence: the hole to play and what it asks, or the score at the end.
     private func roundLine(_ card: GolfRoundCard) -> String {
+        let lost = card.pointsLost > 0 ? " Sponde sbagliate: −\(card.pointsLost) punti." : ""
         guard let next = card.nextHole else {
-            return "Giro finito: \(CampoData.signed(card.overPar, par: true)) sul par, \(card.holesMade) buche fatte su \(GolfRound.holes). \(quip(card.overPar, card.holesMade)) Domani c'è un giro nuovo."
+            return "Giro finito: \(CampoData.signed(card.overPar, par: true)) sul par, \(card.holesMade) buche fatte su \(GolfRound.holes).\(lost) \(quip(card.overPar, card.holesMade)) Domani c'è un giro nuovo."
         }
         let need = card.needs.indices.contains(next - 1) ? card.needs[next - 1] : 0, blocks = GolfRound.obstacles(hole: next)
         let exact = GolfRound.exact(hole: next)
@@ -210,7 +211,7 @@ struct MinigolfCard: View {
             + (blocks == 0 ? "" : ", \(blocks) \(blocks == 1 ? "ostacolo" : "ostacoli")")
         if card.shots.isEmpty { return "Il giro di oggi parte dalla buca 1: \(asks)." }
         let score = card.holesMade == 0 ? "Ancora nessuna buca fatta" : "\(CampoData.signed(card.overPar, par: true)) sul par con \(card.holesMade) buche fatte"
-        return "\(score) su \(card.shots.count) \(card.shots.count == 1 ? "giocata" : "giocate"). Ora la buca \(next): \(asks)."
+        return "\(score) su \(card.shots.count) \(card.shots.count == 1 ? "giocata" : "giocate").\(lost) Ora la buca \(next): \(asks)."
     }
 
     private func row<Cell: View>(_ label: String, height: CGFloat, next: Int?, _ s: CampoStyle,
