@@ -76,6 +76,8 @@ class Pickaxe(unittest.TestCase):
         line = task_eta.mine_block_line()
         self.assertIn("piccone di pietra", line)
         self.assertIn("piccone su", line)
+        self.assertIn("prendi il piccone", line)          # asked for by name, never a bare yes
+        self.assertIn("never counts", line)
 
     def test_not_earned_and_the_last_one(self):
         state, nxt, earned = task_eta.mine_update([task(0, 300)])
@@ -89,6 +91,24 @@ class Pickaxe(unittest.TestCase):
         self.assertEqual(task_eta.pickaxe_need(task_eta.PICKAXES[2]), "3 blocchi di diamante")
         self.assertEqual(task_eta.pickaxe_need(task_eta.PICKAXES[3]), "1 Faro di Surry acceso")
         self.assertEqual(task_eta.pickaxe_need(task_eta.PICKAXES[4]), "3 Fari di Surry accesi")
+
+    def test_take_only_once_earned(self):
+        idx = {"tasks": {str(i): task(i, 300) for i in range(9)}}
+        old = task_eta.load_index
+        task_eta.load_index = lambda *a, **k: idx
+        try:
+            task_eta.cmd_piccone(["su"])
+            self.assertEqual(task_eta.mine_state()["piccone"], "pietra")
+            task_eta.cmd_piccone(["su"])                      # iron wants 3 blocks
+            self.assertEqual(task_eta.mine_state()["piccone"], "pietra")
+            before = open(task_eta.MINE_FILE).read()
+            task_eta.cmd_piccone([])                          # the status writes nothing
+            self.assertEqual(open(task_eta.MINE_FILE).read(), before)
+        finally:
+            task_eta.load_index = old
+
+    def test_the_pickaxe_command_is_protocol_not_work(self):
+        self.assertTrue(task_eta.PROTO_CMD.search("python3 ~/x/task_eta.py piccone su"))
 
     def test_a_broken_file_reads_as_wood(self):
         with open(task_eta.MINE_FILE, "w") as fh:

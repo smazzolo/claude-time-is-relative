@@ -219,9 +219,13 @@ enum MinePick {
 
     static var current: Pickaxe { (state["piccone"] as? String).flatMap(Pickaxe.init(rawValue:)) ?? .legno }
 
-    /// The button's yes: the next pickaxe is taken, the hook's question goes away.
+    /// The button's yes: the next pickaxe is taken, the hook's question goes away. Read again from
+    /// the file first: if a session took it meanwhile (`piccone su`), nothing is undone.
     static func take(_ pick: Pickaxe) {
+        cache = nil
         var s = state
+        let before = (s["piccone"] as? String).flatMap(Pickaxe.init(rawValue:)) ?? .legno
+        guard before.next == pick else { return }
         s["piccone"] = pick.rawValue
         s["pronto"] = NSNull()
         s["preso"] = Int(Date().timeIntervalSince1970)
@@ -297,6 +301,8 @@ struct MineStats {
         var kind: String? = nil
         var segments = 1
         var tools = 0
+        /// Subagents: their waking the task also stops and restarts it, not the user's fault.
+        var agents = 0
         var end: Double { start + real }
         /// Past the estimate: it was too short.
         var slow: Bool { real > estimate }
@@ -310,12 +316,12 @@ struct MineStats {
         /// Why it went so, and for a bad find what to do next. The first rule that holds wins.
         var why: String {
             let times = { (x: Double) -> String in
-                x < 10 ? String(format: "%.1f", x).replacingOccurrences(of: ".", with: ",") : "\(Int(x.rounded()))"
+                x < 9.95 ? String(format: "%.1f", x).replacingOccurrences(of: ".", with: ",") : "\(Int(x.rounded()))"
             }
             let pair = "\(clock(real)) su \(clock(estimate))"
             if ore == .diamante { return "Stima centrata: \(pair)." }
             if ore.isGood { return "Abbastanza vicina: \(pair)." }
-            if segments >= 2 {
+            if segments >= 2 && agents == 0 {
                 let n = segments - 1
                 return "Si è fermato e ripartito \(n == 1 ? "1 volta" : "\(n) volte"): la stima era per un turno solo. Scrivi tutto all'inizio, il resto mandalo dopo."
             }
@@ -341,7 +347,7 @@ struct MineStats {
         hits = tasks.compactMap { t -> Hit? in
             guard let est = t.estimate, est > 0 else { return nil }
             return Hit(start: t.start, real: t.real, estimate: est, ore: Ore(real: t.real, estimate: est, range: t.range),
-                       kind: t.kind, segments: t.segments, tools: t.tools)
+                       kind: t.kind, segments: t.segments, tools: t.tools, agents: t.agents)
         }
         .sorted { $0.start < $1.start }
         for h in hits { counts[h.ore, default: 0] += 1 }
@@ -755,7 +761,8 @@ struct MinieraCard: View {
                 MC.text(now.name, 17, .bold).foregroundStyle(MC.ink)
                 if let next = now.next {
                     if next.earned(stats) {
-                        MC.rich("Hai i requisiti per il **\(next.name.lowercased())**: Claude te lo chiede a fine risposta, oppure prendilo qui.", 14)
+                        let asked = (MinePick.state["pronto"] as? String) == next.rawValue
+                        MC.rich("Hai i requisiti per il **\(next.name.lowercased())**: " + (asked ? "Claude te lo dice a fine risposta (rispondi «prendi il piccone»), oppure prendilo qui." : "prendilo qui."), 14)
                             .foregroundStyle(MC.ink).fixedSize(horizontal: false, vertical: true)
                         Button { MinePick.take(next); picked += 1 } label: {
                             MC.text("Prendi il \(next.name.lowercased())", 14).mcLabel()
@@ -778,6 +785,7 @@ struct MinieraCard: View {
     /// Good strokes in a row: a goal on every task, while a block takes days.
     private var veinLine: String {
         let v = stats.vein, best = stats.bestVein
+        if stats.hits.isEmpty { return "Il filone parte dal primo colpo buono." }
         if v == 0 { return "Filone interrotto. Record: \(best) \(best == 1 ? "colpo buono" : "colpi buoni") di fila." }
         let now = v == 1 ? "1 colpo buono" : "\(v) colpi buoni"
         if v >= 5 && v == best { return "**Filone: \(now) di fila. Nuovo record!**" }
@@ -788,6 +796,7 @@ struct MinieraCard: View {
     private var velvetLine: String {
         let r = stats.recent
         let c = r.filter(\.clean), others = r.filter { !$0.clean }
+        guard !r.isEmpty else { return "Il **tocco di velluto** è un colpo con un turno solo e pochi strumenti." }
         guard !c.isEmpty else { return "Nessun tocco di velluto negli ultimi \(r.count): **un turno solo e pochi strumenti**." }
         return "**Tocco di velluto** in \(c.count) \(c.count == 1 ? "colpo" : "colpi") su \(r.count): \(c.filter(\.ore.isGood).count) buoni. Senza: \(others.filter(\.ore.isGood).count) buoni su \(others.count)."
     }
@@ -938,8 +947,8 @@ struct MinieraCard: View {
             MC.rich("2. **Un quick è una cosa sola.** Se servono più di 3 strumenti, è un lavoro medio." + (small.flatMap { s in big.map { " I tuoi quick con 3 strumenti o meno sono buoni il \(s)%, quelli con di più il \($0)%." } } ?? ""), 14)
             MC.rich("3. **Un pezzo alla volta.** I task grossi sforano." + (miss.isEmpty ? "" : " Delle tue stime sbagliate, \(miss.filter(\.slow).count) su \(miss.count) erano troppo corte."), 14)
             MC.rich("4. **Lascia finire Claude.** Domande e messaggi a metà allungano il task: aspetta la fine, poi manda il resto.", 14)
-            MC.rich("Così salgono i **diamanti**, poi i **blocchi**, e una settimana all'80% accende **il Faro di Surry**.", 14)
-            MC.rich("Il livello è **il piccone**: parti col legno; pietra al primo blocco di diamante, ferro al terzo, oro al primo Faro di Surry, diamante al terzo. **Claude si valuta da solo**: a fine risposta scrive cosa ha trovato, e quando il piccone dopo è pronto **te lo chiede**. Si prende solo col tuo sì.", 14)
+            MC.rich("Così salgono i **diamanti**, poi i **blocchi**, e una settimana all'80% (con almeno 20 colpi) accende **il Faro di Surry**.", 14)
+            MC.rich("Il livello è **il piccone**: parti col legno; pietra al primo blocco di diamante, ferro al terzo, oro al primo Faro di Surry, diamante al terzo. **Claude si valuta da solo**: a fine risposta scrive cosa ha trovato, e quando il piccone dopo è pronto **te lo dice**. Si prende solo se rispondi «prendi il piccone», o col pulsante qui.", 14)
         }
         .foregroundStyle(MC.ink).fixedSize(horizontal: false, vertical: true)
     }

@@ -69,7 +69,8 @@ struct PastTask: Identifiable {
                                 agents: (t["agents"] as? NSNumber)?.intValue ?? 0,
                                 interrupted: (t["interrupted"] as? Bool) ?? false,
                                 segments: (t["segments"] as? NSNumber)?.intValue ?? 1,
-                                tools: (t["tools"] as? NSNumber)?.intValue ?? 0))
+                                // the protocol's own calls (elapsed, eta, piccone) are not work
+                                tools: max(0, ((t["tools"] as? NSNumber)?.intValue ?? 0) - ((t["proto"] as? NSNumber)?.intValue ?? 0))))
         }
         return out.sorted { $0.start > $1.start }
     }
