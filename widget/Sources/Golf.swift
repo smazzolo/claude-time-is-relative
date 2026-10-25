@@ -447,90 +447,32 @@ extension EnvironmentValues {
     }
 }
 
-/// The hole, the ball, the slingshot's band and, on a hit, fireworks across the list.
-struct GolfLayer: View {
+/// The record, streak and challenge line while a game is on, as a row of the list: under the
+/// header ("alto") or at its foot ("basso"), in its own room so it never covers a task or the
+/// header; hidden ("via"), only its ⋯ is left, at the foot. Kept in the preferences ("golfBoard").
+struct GolfBoardSlot: View {
     @ObservedObject var game: GolfGame
-    /// The pointer on the record, streak and challenge line: shown in full only then.
+    /// The place this slot stands for: "alto" or "basso" (the foot also holds the hidden ⋯).
+    let slot: String
+    /// The pointer on the line: shown in full only then.
     @State private var boardHover = false
-    @State private var classicHover = false
-    /// Where that line goes: "basso" (the foot of the list), "alto" (over its header) or "via"
-    /// (hidden, only its ⋯ left). Kept in the preferences.
     @AppStorage("golfBoard") private var boardPlace = "basso"
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .topLeading) {
-                Canvas { ctx, size in draw(&ctx, size: size) }
-                    .allowsHitTesting(false)
-                if let ball = game.ball, game.sunkAt == nil {
-                    Circle()
-                        .fill(RadialGradient(colors: game.rules.ball(CampoStyle(scheme)),
-                                             center: UnitPoint(x: 0.35, y: 0.3), startRadius: 0, endRadius: Golf.radius * 1.4))
-                        .frame(width: Golf.radius * 2, height: Golf.radius * 2)
-                        .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
-                        .frame(width: 30, height: 30)
-                        .contentShape(Circle())
-                        .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .named("golf"))
-                            .onChanged { game.pull(from: ball.position, to: $0.location) }
-                            .onEnded { _ in game.release() })
-                        .reportsClickFrame()
-                        .position(ball.position)
-                        .help("Tira e lascia")
-                }
-                if game.ball != nil, game.sunkAt == nil {
-                    // Muted while you play; the pointer on it brings it up. Only the line itself
-                    // takes the pointer, the rest of the list stays playable. Its ⋯ moves it to the
-                    // top or the foot of the list, or hides it down to the ⋯ alone.
-                    Group {
-                        if boardPlace == "via" {
-                            boardMenu.opacity(boardHover ? 1 : 0.35)
-                        } else {
-                            boardView.opacity(boardHover ? 1 : 0.3)
-                        }
+        if game.ball != nil, game.sunkAt == nil, boardPlace == slot || (slot == "basso" && boardPlace == "via") {
+            HStack {
+                Spacer(minLength: 0)
+                Group {
+                    if boardPlace == "via" {
+                        boardMenu.opacity(boardHover ? 1 : 0.35)
+                    } else {
+                        boardView.opacity(boardHover ? 1 : 0.45)
                     }
-                    .onHover { inside in withAnimation(.easeOut(duration: 0.18)) { boardHover = inside } }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity,
-                           alignment: boardPlace == "via" ? .bottomTrailing : boardPlace == "alto" ? .top : .bottom)
-                    .padding(boardPlace == "alto" ? .top : .bottom, 2)
                 }
-                if game.canGoClassic, let ball = game.ball {
-                    // Small and see-through, by the ball: the way out of a hole of the round.
-                    Button { game.goClassic() } label: {
-                        Text("gioca classico")
-                            .font(.system(size: 10, weight: .semibold, design: .rounded))
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(Color(nsColor: .windowBackgroundColor).opacity(0.7)))
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                    .opacity(classicHover ? 1 : 0.45)
-                    .onHover { classicHover = $0 }
-                    .help("Quattro tiri a vuoto: con un clic questa partita diventa classica, senza sponde da fare e senza ostacoli. La buca del giro resta da fare")
-                    .reportsClickFrame()
-                    .position(x: min(max(ball.position.x, 40), geo.size.width - 40),
-                              y: ball.position.y + 22 > geo.size.height - 8 ? ball.position.y - 22 : ball.position.y + 22)
-                }
-                if game.nearMissAt != nil, let hole = game.hole {
-                    Text("😱 Uuuh!")
-                        .font(.system(size: 13, weight: .heavy, design: .rounded))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(Color(nsColor: .windowBackgroundColor).opacity(0.9)))
-                        .position(x: hole.x, y: max(12, hole.y - 26))
-                        .transition(.scale.combined(with: .opacity))
-                        .allowsHitTesting(false)
-                }
-                if let sunk = game.sunkAt {
-                    HoleInOne(start: sunk, shots: game.shots, cushions: game.sunkCushions, result: game.result)
-                }
-                if let dino = game.dinoAt {
-                    DinoComingSoon(start: dino)
-                }
+                .onHover { inside in withAnimation(.easeOut(duration: 0.18)) { boardHover = inside } }
+                if boardPlace != "via" { Spacer(minLength: 0) }
             }
-            .onAppear { game.size = geo.size }
-            .onChange(of: geo.size) { _, size in game.size = size }
+            .frame(maxWidth: .infinity)
         }
     }
 
@@ -604,6 +546,74 @@ struct GolfLayer: View {
         .fixedSize()
         .help(boardPlace == "via" ? "La striscia del minigolf è nascosta: un clic per riaverla" : "Sposta o nascondi questa striscia")
         .reportsClickFrame()
+    }
+
+}
+
+/// The hole, the ball, the slingshot's band and, on a hit, fireworks across the list.
+struct GolfLayer: View {
+    @ObservedObject var game: GolfGame
+    @State private var classicHover = false
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .topLeading) {
+                Canvas { ctx, size in draw(&ctx, size: size) }
+                    .allowsHitTesting(false)
+                if let ball = game.ball, game.sunkAt == nil {
+                    Circle()
+                        .fill(RadialGradient(colors: game.rules.ball(CampoStyle(scheme)),
+                                             center: UnitPoint(x: 0.35, y: 0.3), startRadius: 0, endRadius: Golf.radius * 1.4))
+                        .frame(width: Golf.radius * 2, height: Golf.radius * 2)
+                        .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
+                        .frame(width: 30, height: 30)
+                        .contentShape(Circle())
+                        .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .named("golf"))
+                            .onChanged { game.pull(from: ball.position, to: $0.location) }
+                            .onEnded { _ in game.release() })
+                        .reportsClickFrame()
+                        .position(ball.position)
+                        .help("Tira e lascia")
+                }
+                if game.canGoClassic, let ball = game.ball {
+                    // Small and see-through, by the ball: the way out of a hole of the round.
+                    Button { game.goClassic() } label: {
+                        Text("gioca classico")
+                            .font(.system(size: 10, weight: .semibold, design: .rounded))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(Color(nsColor: .windowBackgroundColor).opacity(0.7)))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .opacity(classicHover ? 1 : 0.45)
+                    .onHover { classicHover = $0 }
+                    .help("Quattro tiri a vuoto: con un clic questa partita diventa classica, senza sponde da fare e senza ostacoli. La buca del giro resta da fare")
+                    .reportsClickFrame()
+                    .position(x: min(max(ball.position.x, 40), geo.size.width - 40),
+                              y: ball.position.y + 22 > geo.size.height - 8 ? ball.position.y - 22 : ball.position.y + 22)
+                }
+                if game.nearMissAt != nil, let hole = game.hole {
+                    Text("😱 Uuuh!")
+                        .font(.system(size: 13, weight: .heavy, design: .rounded))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(Color(nsColor: .windowBackgroundColor).opacity(0.9)))
+                        .position(x: hole.x, y: max(12, hole.y - 26))
+                        .transition(.scale.combined(with: .opacity))
+                        .allowsHitTesting(false)
+                }
+                if let sunk = game.sunkAt {
+                    HoleInOne(start: sunk, shots: game.shots, cushions: game.sunkCushions, result: game.result)
+                }
+                if let dino = game.dinoAt {
+                    DinoComingSoon(start: dino)
+                }
+            }
+            .onAppear { game.size = geo.size }
+            .onChange(of: geo.size) { _, size in game.size = size }
+        }
     }
 
     private func draw(_ ctx: inout GraphicsContext, size: CGSize) {

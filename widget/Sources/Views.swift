@@ -477,8 +477,10 @@ struct TaskList: View {
 
     var body: some View {
         let groups = store.groups
+        let playing = store.golfUnlocked && !groups.isEmpty
         VStack(alignment: .leading, spacing: 12) {
             header
+            if playing { GolfBoardSlot(game: golf, slot: "alto") }
             if groups.isEmpty {
                 Text("Nessun task nell'ultima ora: appena Claude lavora, compare qui.")
                     .font(.system(size: 11))
@@ -500,12 +502,14 @@ struct TaskList: View {
             } else {
                 rows(Array(groups.prefix(store.pageLimit)))
             }
+            if playing { GolfBoardSlot(game: golf, slot: "basso") }
             footer(total: groups.count)
         }
         .overlay {
             if let burst = store.dotBurst { DotBurstView(burst: burst).padding(-8) }
         }
-        .overlay { if store.golfUnlocked { GolfLayer(game: golf) } }
+        // No game over an empty list: the hole and the ball would sit on its text.
+        .overlay { if playing { GolfLayer(game: golf) } }
         .coordinateSpace(name: "golf")
         .environment(\.golf, store.golfUnlocked ? golf : nil)
     }

@@ -7,7 +7,7 @@ import SwiftUI
 //
 //   TaskETA                         the app (menu bar count + desktop panel)
 //   TaskETA --login on|off          open at login, then exit (used by install.py)
-//   TaskETA --snapshot FILE.png [--dark] [--demo | --celebrate] [--compact] [--burst]
+//   TaskETA --snapshot FILE.png [--dark] [--golf] [--demo | --celebrate] [--compact] [--burst]
 //                                   render the panel to a PNG (example tasks, the four celebrations,
 //                                   the short panel, the 69 dots), then exit
 //   TaskETA --dashboard-snapshot FILE.png [--dark]   render the dashboard from the real index, then exit
@@ -194,6 +194,16 @@ enum Snapshot {
             store.blink(waiting: false)
         }
         if args.contains("--burst") { store.dotBurst = DotBurst(count: 69, start: Date().timeIntervalSince1970 - 1.2) }
+        if args.contains("--golf") {
+            // A game on, for the golf strip's place: the ball just shot from the first row's dot.
+            store.golfUnlocked = true
+            for place in ["panel", "popover"] {
+                let game = GolfGame.game(place)
+                game.size = CGSize(width: 340, height: 300)
+                game.pull(from: CGPoint(x: 300, y: 70), to: CGPoint(x: 330, y: 95))
+                game.release()
+            }
+        }
         if !demo && !celebrate { store.reload() }
         let cushions = args.firstIndex(of: "--holeinone").flatMap { $0 + 1 < args.count ? Int(args[$0 + 1]) : nil }
         let view = PanelView(store: store, scrolls: false)
