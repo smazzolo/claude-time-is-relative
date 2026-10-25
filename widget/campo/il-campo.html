@@ -196,6 +196,23 @@ p { margin: 0; }
 @keyframes splash { from { transform: scale(.3); opacity: 1; } to { transform: scale(2.4); opacity: 0; } }
 .tag-bg { fill: var(--flag); }
 .tag-t { font-family: var(--display); font-weight: 700; font-size: 13px; letter-spacing: .08em; text-anchor: middle; fill: #fff; }
+.mbar { fill: color-mix(in srgb, var(--fg) 14%, transparent); }
+.mbar-f { fill: var(--done); }
+
+/* bushes and their secrets */
+.bush { cursor: pointer; }
+.bush.shake { transform-box: fill-box; transform-origin: center bottom; animation: shake .5s ease-in-out; }
+@keyframes shake { 20% { transform: rotate(-8deg); } 45% { transform: rotate(7deg); } 70% { transform: rotate(-3deg); } }
+.loot { pointer-events: none; transform-box: fill-box; transform-origin: center; animation: loot 2.6s ease-out forwards; }
+@keyframes loot { 0% { transform: translateY(0) scale(.3); opacity: 0; } 18% { transform: translateY(-30px) scale(1.15); opacity: 1; } 75% { transform: translateY(-36px) scale(1.15); opacity: 1; } 100% { transform: translateY(-46px) scale(1); opacity: 0; } }
+.loot-edge { stroke: var(--muted); stroke-width: 1; }
+.gold { fill: #e2b33c; stroke: #a8801f; stroke-width: 1; }
+.spike { fill: #8a6440; stroke: #5d4128; stroke-width: 1; stroke-linejoin: round; }
+.plane { fill: #fbfaf4; stroke: #2b7fb8; stroke-width: 1.4; stroke-linejoin: round; }
+.pick-s { stroke: var(--wood); stroke-width: 2.6; stroke-linecap: round; }
+.pick-h { fill: #9aa09a; stroke: #5f655f; stroke-width: 1.2; }
+.hint [hidden] { display: none; }
+.pop a { color: var(--fg); font-weight: 600; text-decoration-color: var(--flag); text-underline-offset: 3px; }
 
 /* the card */
 .pop { position: absolute; z-index: 5; width: 340px; max-width: calc(100% - 16px); background: var(--plate); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px 16px; box-shadow: 0 14px 34px rgba(10, 30, 15, .22); display: grid; gap: 9px; font-size: 15px; animation: pop-in .14s ease-out; }
@@ -257,8 +274,9 @@ code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .92em;
   .pop.sheet .close { display: inline-block; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .shine, .now .pen, .pulse, .pop, .led, .cap-in, .cap-bob, .splash { animation: none; }
+  .shine, .now .pen, .pulse, .pop, .led, .cap-in, .cap-bob, .splash, .bush.shake, .loot { animation: none; }
   .splash { display: none; }
+  .loot { transform: translateY(-34px); }
 }
 /* In the app (html.embed): the map fills the widget of the dashboard, with no scrolling and a short
    header. At rest nothing moves: the water, the flag and the light only while the pointer is on it. */
@@ -565,7 +583,7 @@ html.embed, .embed body { height: 100%; margin: 0; overflow: hidden; }
     </div>
   </div>
 
-  <p class="hint"><span><b>Passa sopra</b> una buca o un edificio, o toccalo: si apre la spiegazione.</span><span>Verde pieno: buca chiusa. Bandiera che sventola: sei qui. Grigio: da giocare.</span><span>Prova a cliccare il monopattino, anche più volte, e Trump Lake. Per gli easter egg scrivi su Telegram a <a href="https://t.me/yakonft" target="_blank" rel="noopener">@yakonft</a>.</span></p>
+  <p class="hint"><span><b>Passa sopra</b> una buca o un edificio, o toccalo: si apre la spiegazione.</span><span>Verde pieno: buca chiusa. Bandiera che sventola: sei qui. Grigio: da giocare.</span><span>Prova a cliccare il monopattino, anche più volte, Trump Lake e i cespugli. Per gli easter egg scrivi su Telegram a <a href="https://t.me/yakonft" target="_blank" rel="noopener">@yakonft</a>.</span><span id="secrets" hidden></span></p>
   <footer id="foot">Numeri dall'indice di task-eta, <span id="at">24 ottobre alle 16:44</span>. Il progetto completo è in <code>docs/gioco-progressione.md</code>; la skill <code>/tasketa-gioco</code> aggiorna questa mappa.</footer>
 </main>
 
@@ -642,8 +660,15 @@ html.embed, .embed body { height: 100%; margin: 0; overflow: hidden; }
       g.insertBefore(p, c);
     }
   });
-  [['ice', DATA.ice], ['pool', DATA.pool]].forEach(function (m) {
-    if (DATA.played >= m[1]) Array.prototype.forEach.call(svg.querySelectorAll('[data-k=' + m[0] + '] .locked, [data-k=' + m[0] + '] .lock'), function (e) { e.style.display = 'none'; });
+  // The mini golf fields: an open one loses its lock; a closed one shows how far you are, counted from
+  // the first hole (not from the field before), on its label and on a bar under it.
+  [['ice', DATA.ice, 'Ghiaccio'], ['pool', DATA.pool, 'Biliardo']].forEach(function (m) {
+    var tile = svg.querySelector('[data-k=' + m[0] + ']'), lbl = tile.querySelector('.lbl'), won = DATA.played >= m[1];
+    lbl.textContent = m[2] + ' · ' + (won ? 'aperto' : DATA.played + '/' + m[1]);
+    if (won) { Array.prototype.forEach.call(tile.querySelectorAll('.locked, .lock'), function (e) { e.style.display = 'none'; }); return; }
+    var y = +lbl.getAttribute('y') + 6;
+    tile.insertAdjacentHTML('beforeend', '<rect class="mbar" x="1040" y="' + y + '" width="90" height="4" rx="2"/>' +
+      '<rect class="mbar-f" x="1040" y="' + y + '" width="' + (90 * DATA.played / m[1]).toFixed(1) + '" height="4" rx="2"/>');
   });
   var owned = DATA.holes.filter(function (h) { return h.s === 'done'; }).length;
   document.getElementById('chips').innerHTML = '<span class="here">Buca ' + cur.n + '</span><span>' + esc(DATA.title) + '</span><span>' + n(DATA.points) + ' punti</span><span>' + DATA.played + ' buche fatte</span><span>' + owned + ' poteri</span>';
@@ -652,16 +677,76 @@ html.embed, .embed body { height: 100%; margin: 0; overflow: hidden; }
   if (DATA.embed) document.querySelector('.hint').insertAdjacentHTML('beforeend', '<span>Numeri ' + esc(DATA.atShort || DATA.at) + '.</span>');
   document.getElementById('ailed').textContent = DATA.ai.inside + '/18';
 
-  // Trees: decoration, placed where no fairway passes.
+  // Bushes, placed where no fairway passes. Each hides a secret: a click shakes it, the find pops out
+  // and its card opens. What you found stays in this browser; nothing moves until you click.
   var trees = [[330, 540, 15], [520, 540, 17], [760, 556, 15], [380, 418, 18], [220, 250, 16], [470, 186, 13],
     [860, 206, 16], [60, 420, 14], [940, 618, 14], [80, 210, 24], [640, 520, 12], [300, 410, 12]];
+  // ← one secret per bush, in the same order: title, card text, what pops out (a key of LOOT).
+  var SECRETS = [
+    ["Pallina persa", "Finita nel Pratone dei Gardens. Sopra c'è scritto «Dino»: va riportata all'Urbe Hub.", "ball"],
+    ["You can't see me", "In questo cespuglio c'è John Cena. Non lo vedi, ed è giusto così.", "none"],
+    ["Il pollo evaso", "È scappato dall'Urbe Hub. Il dino dice che torna per cena.", "hen"],
+    ["Un cappellino asciutto", "Scappato da Trump Lake prima di bagnarsi. Il primo cappellino asciutto del campo.", "cap"],
+    ["Il dino fa capolino", "«Dai tempo al tempo, che nessuno mi sta pagando.» Poi torna dentro.", "dino"],
+    ["Un piccone di pietra", "Gioco sbagliato: questo va nella miniera. Qualcuno su Monte Donato ha scavato troppo.", "pick"],
+    ["Una scorecard sospetta", "18 hole in one di fila, e la calligrafia è la tua. Il caddie non firma.", "card"],
+    ["Il riccio del Pratone", "Punge, ma porta fortuna: il prossimo bogey fa meno male. Non è vero, ma consola.", "hog"],
+    ["Un buono per un caffè", "Valido al chiosco, solo mentre Claude lavora. Scade quando finisce il task.", "ticket"],
+    ["Il foglietto di Claude", "A matita: «ci metto 2 minuti». Sotto, a penna: «9». Anche Claude gioca, e a volte fa bogey.", "note"],
+    ["Un aereo di carta", "È per <a href=\"https://t.me/yakonft\" target=\"_blank\" rel=\"noopener\">@yakonft</a>: scrivigli cosa hai trovato nei cespugli.", "plane"],
+    ["Un tee d'oro", "Non dà punti e non accende poteri. Fa solo scena, ed è abbastanza.", "tee"]
+  ];
+  var LOOT = {
+    none: '',
+    ball: '<circle class="ballc" r="5"/>',
+    hen: '<ellipse class="hen" cx="-1" cy="0" rx="7.5" ry="6"/><circle class="hen" cx="5" cy="-6" r="3.8"/><path class="comb" d="M2.6 -9 q0.6 -3 2 -1.2 q1 -2.8 2.2 -0.6 q1.6 -1.8 1.8 0.8 Z"/><polygon class="beak" points="8.6,-6.6 11.8,-5.6 8.6,-4.6"/><circle class="eye" cx="6" cy="-6.8" r="0.9"/>',
+    cap: '<path class="cap" d="M-9 1 C-9 -9 9 -9 9 1 Z"/><path class="cap-brim" d="M7 0 C12 -1 17 0 19 2 C15 3.5 10 3 7 2.6 Z"/><circle class="cap" cx="0" cy="-6.8" r="1.4"/>',
+    dino: '<rect class="dino" x="-4" y="-5" width="5.5" height="11" rx="2"/><rect class="dino" x="-4" y="-9" width="12" height="6.5" rx="2.6"/><circle class="eye" cx="4" cy="-6.6" r="1"/>',
+    pick: '<line class="pick-s" x1="-8" y1="9" x2="5" y2="-5"/><path class="pick-h" d="M-4 -10 Q5 -11 12 -3 L10 -1 Q4 -7 -4 -7 Z"/>',
+    card: '<rect class="paper loot-edge" x="-9" y="-11" width="18" height="22" rx="2"/><path class="ink" d="M-6 -5 H6 M-6 0 H6 M-6 5 H6 M-1 -9 V9"/>',
+    hog: '<path class="spike" d="M-10 3 L-9 -3 L-6 -1 L-5 -8 L-2 -3 L0 -9 L2 -3 L5 -7 L6 -1 L9 1 Z"/><ellipse class="spike" cx="0" cy="2" rx="9" ry="4.5"/><circle class="eye" cx="7" cy="1" r="1"/>',
+    ticket: '<rect class="paper loot-edge" x="-10" y="-6" width="20" height="12" rx="1.5"/><path class="ink" d="M-6 -2 H6 M-6 2 H2"/><circle class="cone" cx="10" cy="0" r="2"/><circle class="cone" cx="-10" cy="0" r="2"/>',
+    note: '<rect class="paper loot-edge" x="-8" y="-10" width="16" height="20" rx="1.5"/><path class="ink" d="M-5 -5 H5 M-5 0 H4 M-5 5 H2"/>',
+    plane: '<path class="plane" d="M-11 2 L11 -8 L3 8 L0 3 Z M0 3 L11 -8"/>',
+    tee: '<path class="gold" d="M-7 -6 H7 L2 -2 V9 H-2 V-2 Z"/>'
+  };
+  var found = {};
+  try { found = JSON.parse(localStorage.getItem('campo-cespugli') || '{}') || {}; } catch (e) { found = {}; }
+  var secretsEl = document.getElementById('secrets');
+  function countFound() {
+    var c = SECRETS.filter(function (s, i) { return found[i]; }).length;
+    secretsEl.hidden = !c;
+    secretsEl.textContent = 'Segreti nei cespugli: ' + c + ' di ' + SECRETS.length + '.';
+    return c;
+  }
+  countFound();
+  function secretCard(i, c) {
+    return '<div class="row"><span class="eyebrow">Cespuglio · segreto</span><span class="state done">' + c + ' di ' + SECRETS.length + '</span></div>' +
+      '<h3>' + SECRETS[i][0] + '</h3><p>' + SECRETS[i][1] + '</p>' +
+      (c === SECRETS.length ? '<p class="small"><b>Tutti e ' + SECRETS.length + '.</b> Il campo non ha più segreti. Quasi.</p>' : '<p class="small">Gli altri stanno negli altri cespugli.</p>');
+  }
   var tg = document.getElementById('trees');
-  trees.forEach(function (t) {
+  trees.forEach(function (t, i) {
+    var g = document.createElementNS(NS, 'g'); g.setAttribute('class', 'bush');
     var s = document.createElementNS(NS, 'ellipse'); s.setAttribute('class', 'tree-s');
     s.setAttribute('cx', t[0] + 3); s.setAttribute('cy', t[1] + t[2] * 0.55); s.setAttribute('rx', t[2]); s.setAttribute('ry', t[2] * 0.45);
     var c = document.createElementNS(NS, 'circle'); c.setAttribute('class', 'tree'); c.setAttribute('cx', t[0]); c.setAttribute('cy', t[1]); c.setAttribute('r', t[2]);
     var h = document.createElementNS(NS, 'circle'); h.setAttribute('class', 'tree-h'); h.setAttribute('cx', t[0] - t[2] * 0.3); h.setAttribute('cy', t[1] - t[2] * 0.3); h.setAttribute('r', t[2] * 0.5);
-    tg.append(s, c, h);
+    g.append(s, c, h);
+    g.addEventListener('click', function (e) {
+      e.stopPropagation();
+      g.classList.remove('shake'); g.getBoundingClientRect(); g.classList.add('shake');
+      found[i] = 1;
+      try { localStorage.setItem('campo-cespugli', JSON.stringify(found)); } catch (err) {}
+      var l = document.createElementNS(NS, 'g');
+      l.setAttribute('transform', 'translate(' + t[0] + ' ' + (t[1] - t[2]) + ')');
+      l.innerHTML = '<g class="loot">' + LOOT[SECRETS[i][2]] + '</g>';
+      svg.appendChild(l);
+      setTimeout(function () { l.remove(); }, 2700);
+      pinned = true;
+      open(g, secretCard(i, countFound()));
+    });
+    tg.appendChild(g);
   });
 
   // The cards.
@@ -690,19 +775,19 @@ html.embed, .embed body { height: 100%; margin: 0; overflow: hidden; }
     ai: function () {
       var a = DATA.ai;
       return '<div class="row"><span class="eyebrow">Segnapunti di Claude</span><span class="tag new" style="margin:0">nuovo</span></div><h3>Anche Claude gioca</h3>' +
-        '<p>Il gioco dà un voto alle stime di Claude: il giocatore è anche lui. Una riga in più nell\'hook gli farebbe vedere il suo punteggio a ogni prompt, come un tabellone.</p>' +
+        '<p>Il gioco dà un voto alle stime di Claude: il giocatore è anche lui. Una riga in più nell\'hook gli fa vedere il suo punteggio a ogni prompt, come un tabellone.</p>' +
         '<dl class="kv"><dt>Ultime 18</dt><dd>' + a.inside + ' dentro la forchetta (' + a.hit + ' centrate), ' + a.short + (a.short === 1 ? ' troppo corta, ' : ' troppo corte, ') + a.long + (a.long === 1 ? ' troppo lunga' : ' troppo lunghe') + '</dd>' +
         '<dt>Record</dt><dd>' + a.best + ' su 18; serie ' + a.run + ', record ' + a.bestRun + '</dd>' +
         '<dt>In tutto</dt><dd>' + a.share + '% dentro, ' + a.shortAll + '% corte, ' + a.longAll + '% lunghe</dd>' +
         '<dt>Andamento</dt><dd>' + a.trend + ' dentro, prima e seconda metà</dd></dl>' +
-        '<p class="small">Per Claude anche ' + M.fast + ' è un errore: una stima troppo prudente. La forchetta è quella dell\'hook, e si misura la stima, non il lavoro. Costa una riga a prompt; per ora è solo un progetto.</p>';
+        '<p class="small">Per Claude anche ' + M.fast + ' è un errore: una stima troppo prudente. La forchetta è quella dell\'hook, e si misura la stima, non il lavoro. Costa una riga a prompt, accesa di base: <code>task_eta.py score off</code> la spegne.</p>';
     },
     phone: function () {
       return '<div class="row"><span class="eyebrow">Widget iPhone</span><span class="state done">c\'è già</span></div><h3>TaskETA sull\'iPhone</h3>' +
         '<p>Uno script di Scriptable che chiede i dati al Mac, sulla stessa Wi-Fi. Il Mac lo tiene aggiornato da solo in iCloud Drive: controlla ogni minuto e lo riscrive quando c\'è una build nuova.</p>' +
-        '<ul class="list"><li><b>Home</b>, piccolo, medio e grande: il task in corso con la barra, il giro e il livello. Nel medio e nel grande, la frase dell\'analisi della settimana.</li>' +
+        '<ul class="list"><li><b>Home</b>: le sessioni come barre, come nel pannello del Mac. Prima chi ti aspetta, poi chi gira.</li>' +
         '<li><b>Blocco schermo</b>: il tempo prima di tutto.</li><li><b>Fuori casa</b>: gli ultimi dati, in grigio.</li></ul>' +
-        '<p><b>Con il campo</b> <span class="tag new">nuovo</span>: nel piccolo «Buca 5» con il cerchio della prova più vicina; nel medio e nel grande il giro, la prova più vicina, il consiglio del caddie, il ×2 della buca doppia e il perché dell\'ultima buca. Lo stile si sceglie dalla dashboard, senza Parameter.</p>' +
+        '<p>Il gioco resta sul Mac: all\'iPhone arrivano solo gli stili vinti, scelti con un clic nella dashboard, senza Parameter.</p>' +
         '<p class="small">' + (DATA.phone.synced ? 'Aggiornato ' + DATA.phone.synced + ' con l\'app installata. ' : '') + DATA.phone.note + '</p>';
     },
     kiosk: function () {
@@ -770,13 +855,13 @@ html.embed, .embed body { height: 100%; margin: 0; overflow: hidden; }
     y = Math.max(8, Math.min(y, w.height - ph - 8));
     pop.style.left = x + 'px'; pop.style.top = y + 'px';
   }
-  function open(el) {
+  function open(el, html) {
     clearTimeout(hideT);
     if (openEl && openEl !== el) openEl.classList.remove('active');
     openEl = el; el.classList.add('active');
-    pop.innerHTML = cardFor(el.getAttribute('data-k')) + '<button class="close" type="button" id="closeb">Chiudi</button>';
+    pop.innerHTML = (html || cardFor(el.getAttribute('data-k'))) + '<button class="close" type="button" id="closeb">Chiudi</button>';
     pop.hidden = false;
-    pop.setAttribute('aria-label', el.getAttribute('aria-label'));
+    pop.setAttribute('aria-label', el.getAttribute('aria-label') || 'Il segreto del cespuglio');
     document.getElementById('closeb').addEventListener('click', function (e) { e.stopPropagation(); close(true); });
     placePop(el);
   }
@@ -803,20 +888,20 @@ html.embed, .embed body { height: 100%; margin: 0; overflow: hidden; }
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(true); });
   window.addEventListener('resize', function () { if (openEl) placePop(openEl); });
 
-  // The scooter rides the course so far: entrance, the closed holes, then part of the way to the next.
+  // The scooter rides the course so far: entrance, the closed holes, then down the hole in play as far
+  // as its points go toward the green (to the cup when only the trials are left).
   function d(id) { return document.getElementById(id).getAttribute('d'); }
   function join(ids) { return ids.map(function (id, i) { var s = d(id).trim(); return i ? s.replace(/^M/, 'L') : s; }).join(' '); }
-  var before = ['w0'];
+  var before = ['w0'], playing = 'h' + DATA.nowHole;
   for (var i = 1; i < DATA.nowHole; i++) { before.push('h' + i); before.push('w' + i); }
-  var last = before.pop();
   var probe = document.createElementNS(NS, 'path');
   probe.setAttribute('d', join(before)); svg.appendChild(probe);
   var lenBefore = probe.getTotalLength();
-  probe.setAttribute('d', d(last));
+  probe.setAttribute('d', d(playing));
   var stop = lenBefore + probe.getTotalLength() * share;
   probe.remove();
   var trail = document.getElementById('trail');
-  trail.setAttribute('d', join(before.concat([last])));
+  trail.setAttribute('d', join(before.concat([playing])));
   var total = trail.getTotalLength();
   // The scooter stays upright and turns round when it goes left.
   var ball = document.getElementById('ball'), tag = document.getElementById('balltag'), tagt = document.getElementById('tagt'), tagbg = document.getElementById('tagbg');
