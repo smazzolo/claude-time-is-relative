@@ -1172,37 +1172,51 @@ struct MineBeacon: View {
     /// «1 colpo», «20 colpi».
     static func strokes(_ n: Int) -> String { n == 1 ? "1 colpo" : "\(n) colpi" }
 
-    /// Minerals per block, the same on every slide: one each while the biggest pile fits in the 15
-    /// blocks, then as many as it takes for the biggest to fill the pyramid.
-    static func perBlock(biggest: Int) -> Int { max(1, (biggest + size - 1) / size) }
+    /// The pyramids of a pile, 9 minerals a block as on the crafting table: the ones finished, and
+    /// the blocks of the one being built. A fixed measure, so the pyramid never stops: a finished one
+    /// goes behind, in perspective, and a new one starts in front (Nick: «sennò si blocca»).
+    static func pyramids(_ count: Int) -> (finished: Int, building: Int) {
+        let blocks = max(0, count) / MineStats.perBlock
+        return (blocks / size, blocks % size)
+    }
 
-    /// The blocks of a pile: 1 mineral is already a block, none is an empty pyramid.
-    static func blocks(_ count: Int, per: Int) -> Int { min(size, (max(0, count) + per - 1) / max(1, per)) }
+    /// How many finished pyramids are drawn behind: the newest nearest, the rest as a number.
+    static let behindShown = 3
 
     var body: some View {
         let week = stats.thisWeek
         let lit = week.lit
-        let have = stats.count(base)
-        let per = MineBeacon.perBlock(biggest: Ore.beaconBases.map(stats.count).max() ?? 0)
-        let placed = MineBeacon.blocks(have, per: per)
+        // TASKETA_DEBUG_DASH=faro-x10: ten times the pile, to see the finished pyramids behind in a snapshot.
+        let have = stats.count(base) * (DashDebug.flags.contains("faro-x10") ? 10 : 1)
+        let piles = MineBeacon.pyramids(have)
+        let blocks = have / MineStats.perBlock
         let pct = Int((week.share * 100).rounded(.down))   // 79.5% must not read «80%» while the beacon is off
         VStack(spacing: 10) {
             MC.text("Il Faro di Surry", 18, .medium).foregroundStyle(MC.ink)
             MCSlider(options: Ore.beaconBases, selection: $base)
-            MC.rich("**\(base.pile(have))**: " + (placed == 1 ? "1 blocco" : "\(placed) blocchi"), 14).foregroundStyle(MC.ink)
-            VStack(spacing: 0) {
-                light(lit)
-                beaconBlock(lit)
-                ForEach(Array(zip(MineBeacon.rows, MineBeacon.fill(placed)).enumerated()), id: \.offset) { _, level in
-                    HStack(spacing: 0) {
-                        ForEach(0..<level.0, id: \.self) { i in
-                            if i < level.1 { BlockCell(ore: base, size: cell) } else { emptyCell }
-                        }
+            MC.rich("**\(base.pile(have))**: " + (blocks == 1 ? "1 blocco" : "\(blocks) blocchi")
+                    + (piles.finished == 0 ? "" : piles.finished == 1 ? ", 1 piramide finita" : ", \(piles.finished) piramidi finite"), 14)
+                .foregroundStyle(MC.ink).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            // The finished pyramids far behind, on the horizon over the one being built: the newest
+            // nearest and biggest, then smaller and paler; past three, a number.
+            if piles.finished > 0 {
+                HStack(alignment: .bottom, spacing: 8) {
+                    ForEach(0..<min(piles.finished, MineBeacon.behindShown), id: \.self) { k in
+                        pyramid(placed: MineBeacon.size, size: cell * (0.42 - 0.08 * CGFloat(k)))
+                            .opacity(0.9 - 0.2 * Double(k))
+                    }
+                    if piles.finished > MineBeacon.behindShown {
+                        MC.text("+\(piles.finished - MineBeacon.behindShown)", 13, .medium).foregroundStyle(MC.muted)
                     }
                 }
             }
-            .help("I blocchi sono i minerali presi finora, con la stessa misura per tutti: il minerale che trovi di più riempie la piramide.")
-            MC.text(per == 1 ? "Un blocco per minerale." : "Un blocco ogni \(per) minerali.", 12).foregroundStyle(MC.muted)
+            VStack(spacing: 0) {
+                light(lit)
+                beaconBlock(lit)
+                pyramid(placed: piles.building, size: cell)
+            }
+            .help("9 minerali fanno un blocco, come sul banco da lavoro, e 15 blocchi una piramide. Una piramide finita va dietro e davanti ne parte una nuova.")
+            MC.text("Un blocco ogni 9 minerali, una piramide ogni 15 blocchi.", 12).foregroundStyle(MC.muted)
                 .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             MC.rich(week.strokes == 0 ? "Questa settimana nessun colpo ancora: il faro si accende con **l'80% di stime buone** (dal diamante al carbone)."
                     : lit ? "**Acceso**: questa settimana \(pct)% di stime buone (dal diamante al carbone) su \(MineBeacon.strokes(week.strokes))."
@@ -1246,8 +1260,21 @@ struct MineBeacon: View {
         }
     }
 
-    private var emptyCell: some View {
-        MC.slot.opacity(0.45).frame(width: cell, height: cell).bevel(MC.grey(0.45), MC.grey(0.85), 1)
+    /// Three levels of 3, 5 and 7 blocks, laid from the bottom, the empty ones as dim slots.
+    private func pyramid(placed: Int, size: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(zip(MineBeacon.rows, MineBeacon.fill(placed)).enumerated()), id: \.offset) { _, level in
+                HStack(spacing: 0) {
+                    ForEach(0..<level.0, id: \.self) { i in
+                        if i < level.1 { BlockCell(ore: base, size: size) } else { emptyCell(size) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func emptyCell(_ size: CGFloat) -> some View {
+        MC.slot.opacity(0.45).frame(width: size, height: size).bevel(MC.grey(0.45), MC.grey(0.85), 1)
     }
 }
 
@@ -1359,10 +1386,9 @@ enum MineTest {
         check(ore(3100) == .marcia && ore(25) == .marcia, "rotten flesh past 10 times")
         check(Ore.allCases.filter(\.isGood).count == 5 && !Ore.ragnatela.isGood && Ore.carbone.isGood, "five good, five bad")
         check(MineBeacon.fill(8) == [0, 1, 7] && MineBeacon.fill(15) == [3, 5, 7] && MineBeacon.fill(40) == [3, 5, 7], "the pyramid from the bottom")
-        check(MineBeacon.perBlock(biggest: 0) == 1 && MineBeacon.perBlock(biggest: 15) == 1 && MineBeacon.perBlock(biggest: 16) == 2 && MineBeacon.perBlock(biggest: 81) == 6, "one scale for every pyramid")
-        check(MineBeacon.blocks(0, per: 6) == 0 && MineBeacon.blocks(1, per: 6) == 1 && MineBeacon.blocks(14, per: 6) == 3 && MineBeacon.blocks(81, per: 6) == 14, "the blocks follow the pile")
-        let per = MineBeacon.perBlock(biggest: 100)
-        check(MineBeacon.blocks(100, per: per) == 15 && MineBeacon.blocks(20, per: per) == 3, "100 coal, 20 diamonds: more coal blocks")
+        check(MineBeacon.pyramids(86) == (0, 9) && MineBeacon.pyramids(135) == (1, 0) && MineBeacon.pyramids(300) == (2, 3), "9 a block, 15 a pyramid")
+        check(MineBeacon.pyramids(100).building > MineBeacon.pyramids(20).building, "100 coal, 20 diamonds: more coal blocks")
+        check(MineBeacon.pyramids(0) == (0, 0) && MineBeacon.pyramids(8) == (0, 0) && MineBeacon.pyramids(9) == (0, 1), "a block at 9")
         check(Ore.oro.pile(81) == "81 lingotti d'oro" && Ore.diamante.pile(1) == "1 diamante" && Ore.carbone.pile(0) == "0 carboni", "piles in words")
         let week = MineStats.Week(start: Date(), strokes: 20, good: 16)
         check(week.lit && !MineStats.Week(start: Date(), strokes: 19, good: 19).lit && !MineStats.Week(start: Date(), strokes: 30, good: 23).lit, "a beacon at 80% with 20 strokes")
