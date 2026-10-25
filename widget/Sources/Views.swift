@@ -244,6 +244,8 @@ struct TaskRow: View {
     var dotRun: Int? = nil
     var onDot: ((Double) -> Void)? = nil
     var onUnlock: (() -> Void)? = nil
+    /// The mine's finds on the ground of their rows (Drops.swift).
+    @ObservedObject private var drops = DropStore.shared
 
     var body: some View {
         let elapsed = item.elapsed(at: now)
@@ -255,7 +257,14 @@ struct TaskRow: View {
                           help: hidePrompts ? "" : item.data.prompt.map { "Ultimo prompt: \($0)" } ?? "")
                 Spacer(minLength: 4)
                 if let onClose, item.state == .done || item.state == .stale {
-                    DoneButton(stale: item.state == .stale, action: onClose)
+                    if let drop = drops.drops[item.key] {
+                        DroppedItem(drop: drop) {
+                            drops.remove(item.key)
+                            onClose()
+                        }
+                    } else {
+                        DoneButton(stale: item.state == .stale, action: onClose)
+                    }
                 } else {
                     StateBadge(item: item, dotClicks: dotClicks, dotRun: dotRun, onDot: onDot, onUnlock: onUnlock)
                 }
@@ -378,10 +387,13 @@ struct GroupView: View {
                     onClose: group.closable ? close : nil, dotClicks: store.dotClicks, dotRun: store.dotRun,
                     onDot: { store.tapDot(held: $0) }, onUnlock: { store.unlockGolf(by: "tasti") })
                 .overlay {
-                    if let celebration = store.celebrations[group.main.key] {
+                    // In the mine the find drops into the row instead (Drops.swift).
+                    if let celebration = store.celebrations[group.main.key], !(GameMood.current == .miniera && celebration.ore != nil) {
                         CelebrationView(celebration: celebration).padding(-6)
                     }
                 }
+                .onAppear { dropFind() }
+                .onChange(of: store.celebrations[group.main.key]?.start) { _, _ in dropFind() }
             if !group.earlier.isEmpty {
                 TextButton(title: earlierTitle(open), systemImage: open ? "chevron.down" : "chevron.right",
                            color: .secondary) {
@@ -414,6 +426,12 @@ struct GroupView: View {
                     .overlay(shape.strokeBorder(Color.orange.opacity(0.35), lineWidth: 0.6))
             }
         }
+    }
+
+    /// A task just finished, in the mine: its find falls into the row.
+    private func dropFind() {
+        guard GameMood.current == .miniera, let c = store.celebrations[group.main.key], let ore = c.ore else { return }
+        DropStore.shared.add(group.main.key, .init(ore: ore, start: c.start, detail: c.oreDetail))
     }
 
     /// Off the list with a small sound.

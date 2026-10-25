@@ -244,6 +244,7 @@ Fatta di notte su richiesta di Nick, con le idee di un consulente esterno (gioco
 - **Il perché del colpo:** ogni casella degli ultimi 16, passandoci sopra, dice perché è andata così e cosa fare; sotto la griglia c'è «Ultimo colpo: …» con il suo perché.
 - **Tocco di velluto** (il colpo pulito: un turno solo e gli strumenti del suo tipo, un quick fino a 3, un medium fino a 15): bordo viola in alto nella casella, e una riga che li confronta con gli altri.
 - **Il filone:** i colpi buoni di fila, ora e il record, sotto il banco da lavoro.
+- **L'oggetto cade nella riga** (Nick: «come in Minecraft, quando rompi un blocco e cade»): nella miniera, quando un task finisce, niente adesivo. Il minerale trovato cade nella riga della sua sessione, rimbalza e resta fermo al posto di «fatto»; passandoci sopra si alza un poco e dice cos'è. Un clic lo raccoglie, con il pop di Minecraft, e la riga esce dalla lista come con «fatto». A riposo non si muove niente (`Drops.swift`).
 - **Easter egg:** in fondo ad «A cosa serve», «Rimosso Herobrine.», la battuta più vecchia dei changelog di Minecraft, con la riga di Telegram per gli easter egg.
 
 ## Minigolf e pallino (v2.8)

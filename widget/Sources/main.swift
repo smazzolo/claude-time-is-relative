@@ -194,6 +194,10 @@ enum Snapshot {
             store.blink(waiting: false)
         }
         if args.contains("--burst") { store.dotBurst = DotBurst(count: 69, start: Date().timeIntervalSince1970 - 1.2) }
+        if celebrate, GameMood.current == .miniera {
+            // The mine's finds already on the ground of their rows (Drops.swift).
+            for (key, c) in store.celebrations { if let ore = c.ore { DropStore.shared.add(key, .init(ore: ore, start: 0, detail: c.oreDetail)) } }
+        }
         if args.contains("--golf") {
             // A game on, for the golf strip's place: the ball just shot from the first row's dot.
             store.golfUnlocked = true
