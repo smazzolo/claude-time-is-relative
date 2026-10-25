@@ -259,9 +259,6 @@ enum CampoMinigolf: CaseIterable {
         }
     }
 
-    /// All three play: the ice and the billiards have their physics in GolfRules.swift.
-    var built: Bool { true }
-
     var what: String {
         switch self {
         case .prato: return "Il minigolf dietro il pallino: par 3, sponde da 50 punti."
@@ -271,50 +268,27 @@ enum CampoMinigolf: CaseIterable {
     }
 }
 
-/// A course of the mini golf as on the map: its drawing, open or behind the padlock, and how far
-/// the holes played are from opening it.
-struct CampoCourseTile: View {
+/// A course of the mini golf drawn as on the map: the lawn, the ice rink or the billiards table,
+/// behind a dashed frame and the padlock until it opens.
+struct CampoCourseDrawing: View {
     let course: CampoMinigolf
-    let played: Int
+    let open: Bool
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let s = CampoStyle(scheme)
-        let open = played >= course.need
-        VStack(alignment: .leading, spacing: 6) {
-            ZStack {
-                drawing(s)
-                if !open {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(s.ink.opacity(0.55), style: StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
-                        .frame(width: 118, height: 62)
-                    CampoLock(size: 17, onDrawing: true)
-                }
+        ZStack {
+            drawing(s)
+            if !open {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(s.ink.opacity(0.55), style: StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
+                    .frame(width: 118, height: 62)
+                CampoLock(size: 17, onDrawing: true)
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: 64)
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(course.name).font(CampoFont.display(16)).foregroundStyle(s.ink).lineLimit(1).minimumScaleFactor(0.8)
-                Spacer(minLength: 4)
-                CampoState(text: !open ? "chiuso" : course.built ? "aperto" : "sbloccato", color: open ? s.done : s.muted)
-            }
-            if open {
-                Text(course.need == 0 ? "Aperto da subito." : course.built ? "Aperto a \(course.need) buche fatte."
-                     : "Sbloccato a \(course.need) buche fatte: arriva con il prossimo aggiornamento.")
-                    .font(CampoFont.text(11.5, .semibold)).foregroundStyle(s.done)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                Text("\(CampoData.grouped(played)) di \(CampoData.grouped(course.need)) buche fatte, ne mancano \(CampoData.grouped(course.need - played))")
-                    .font(CampoFont.text(11.5, .semibold)).foregroundStyle(s.ink).monospacedDigit()
-                    .fixedSize(horizontal: false, vertical: true)
-                CampoBar(share: Double(played) / Double(course.need))
-            }
-            Text(course.what).font(CampoFont.text(11)).foregroundStyle(s.muted).fixedSize(horizontal: false, vertical: true)
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .campoPaper(s)
-        .accessibilityElement(children: .combine)
+        .frame(width: 118, height: 64)
+        .accessibilityElement()
+        .accessibilityLabel("\(course.name), \(open ? "aperto" : "chiuso")")
     }
 
     private func drawing(_ s: CampoStyle) -> some View {

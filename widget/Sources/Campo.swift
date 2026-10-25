@@ -311,7 +311,7 @@ struct CampoData: Encodable {
     let eta: String?
     let embed = true
     /// The game's mood: the page names and draws the results the same way (GameMood.swift).
-    let mood = GameMood.current.rawValue
+    let mood = GameMood.current == .minigolf ? "minigolf" : "gemme"   // the map knows golf and gems
     /// The scooter at its place at once, with no ride (the snapshot).
     var still = false
 

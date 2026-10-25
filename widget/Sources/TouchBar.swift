@@ -199,7 +199,11 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
                              style: .normal, progress: item.estimate.map { elapsed / max($0, 1) })
         case .done:
             var detail = "fatto"
-            if wide, let outcome = item.outcome(at: now)?.outcome { detail = "fatto, \(GameMood.current.name(Gem(outcome)))" }
+            if wide, let est = item.estimate, est > 0 {
+                let real = item.elapsed(at: now)
+                detail = GameMood.current == .miniera ? "fatto, \(Ore(real: real, estimate: est, range: item.range).short)"
+                    : "fatto, \(GameMood.current.name(Gem(outcomeOf(real: real, estimate: est, range: item.range))))"
+            }
             return ChipModel(key: item.key, glyph: "checkmark", glyphSize: 12, tint: TB.white(0.6), name: name,
                              detail: detail, style: .done, progress: nil)
         case .stale:
@@ -208,8 +212,19 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
         }
     }
 
-    /// Today's round against par: a hole in one is −2, a birdie −1, a par 0, a bogey +1.
+    /// Today's round against par: a hole in one is −2, a birdie −1, a par 0, a bogey +1. In the mine:
+    /// the blocks of diamond and the diamonds toward the next.
     func roundText() -> NSAttributedString {
+        if GameMood.current == .miniera {
+            let mine = MineStats.current(store.indexURL)
+            let text = NSMutableAttributedString(string: mine.blocks == 1 ? "1 blocco di diamante, " : "\(mine.blocks) blocchi di diamante, ", attributes: [
+                .font: NSFont.systemFont(ofSize: 14), .foregroundColor: TB.white(0.6),
+            ])
+            text.append(NSAttributedString(string: "\(mine.toNext)/9", attributes: [
+                .font: NSFont.systemFont(ofSize: 14, weight: .semibold), .foregroundColor: TB.white(0.9),
+            ]))
+            return text
+        }
         let round = gemStats().round
         let score = CampoData.signed(round.holes.reduce(0) { $0 + CampoHole.toPar($1.gem) }, par: true)
         let text = NSMutableAttributedString(string: "Giro \(round.number), buca \(round.holes.count)/\(GemStats.roundHoles), ", attributes: [
@@ -250,10 +265,10 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
             ("1 in corso", .running(75, pace: .green, estimate: 120, high: 150, behind: [])),
             ("2 in corso", .running(724, pace: .red, estimate: 300, high: 600, behind: [.green])),
             ("4 in corso", .running(6125, pace: .yellow, estimate: 5000, high: 9000, behind: [.green, .green, .neutral])),
-            ("buca chiusa", .hole(.sapphire)),
+            GameMood.current == .miniera ? ("minerale trovato", .ore(.smeraldo)) : ("buca chiusa", .hole(.sapphire)),
             ("2 in background", .background(1300, count: 2)),
             ("2 finite", .finished(count: 2)),
-            ("niente in corso", .round(11)),
+            GameMood.current == .miniera ? ("niente in corso", .diamonds(3, blocks: 2)) : ("niente in corso", .round(11)),
         ]
     }
 
@@ -267,13 +282,20 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
         let yourMove = visible.filter { $0.state == .done && now - ($0.data.endTs ?? 0) < 600 && !seen.contains($0.key) }.count
         let fresh = source.celebrations.values.filter { now - $0.start < 6 }.max { $0.start < $1.start }
         if let first = waiting.first { return .waiting(Self.waitWord(first.input?.kind), count: waiting.count) }
-        if let fresh { return .hole(Gem(fresh.outcome)) }
+        if let fresh {
+            if GameMood.current == .miniera, let ore = fresh.ore { return .ore(ore) }
+            return .hole(Gem(fresh.outcome))
+        }
         if let worst = running.first {
             return .running(worst.elapsed(at: now), pace: worst.pace(at: now), estimate: worst.estimate,
                             high: worst.range?.high, behind: running.dropFirst().map { $0.pace(at: now) })
         }
         if let job = background.first { return .background(job.elapsed(at: now), count: background.count) }
         if yourMove > 0 { return .finished(count: yourMove) }
+        if GameMood.current == .miniera {
+            let mine = MineStats.current(store.indexURL)
+            return .diamonds(mine.toNext, blocks: mine.blocks)
+        }
         return .round(gemStats().round.holes.count)
     }
 
@@ -469,6 +491,18 @@ struct StripModel: Equatable {
         case .pebble: pair = Pace.red.touchBarGradient
         }
         return StripModel(fill: .gradient(pair.0, pair.1), ink: .white, glyph: "flag.fill", text: GameMood.current.name(gem), label: GameMood.current.name(gem))
+    }
+
+    /// For 6 seconds, the ore the pickaxe just found: its name only, on its colours (no icons in the Touch Bar).
+    static func ore(_ ore: Ore) -> StripModel {
+        let ink: NSColor = ore.lightTone ? TB.ink : .white
+        return StripModel(fill: .gradient(ore.tones.light, ore.tones.deep), ink: ink, text: ore.short, label: "Trovato: \(ore.name)")
+    }
+
+    /// Nothing runs, in the mine: the diamonds on the crafting table toward the next block.
+    static func diamonds(_ toNext: Int, blocks: Int) -> StripModel {
+        StripModel(fill: .outline, ink: TB.white(0.85), glyph: "square.grid.3x3.fill", glyphTint: TB.white(0.45), text: "\(toNext)",
+                   tail: "/\(MineStats.perBlock)", label: "\(toNext == 1 ? "1 diamante" : "\(toNext) diamanti") su 9 verso il \(ordinal(blocks + 1)) blocco")
     }
 
     /// The job longest in the background, on grey.

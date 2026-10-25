@@ -162,7 +162,10 @@ final class StatusController: NSObject, NSPopoverDelegate {
         let wallTime = Date().timeIntervalSince1970
         if let party = store.celebrations.values.filter({ wallTime - $0.start < Celebration.duration + 0.5 })
             .max(by: { $0.start < $1.start }) {
-            box = MenuBarBox(segments: [.init(symbol: "", text: party.outcome.stamp + "  " + party.detail)],
+            let text = GameMood.current == .miniera
+                ? party.ore.map { $0.short + "  " + party.oreDetail } ?? party.outcome.stamp + "  " + party.detail
+                : party.outcome.stamp + "  " + party.detail
+            box = MenuBarBox(segments: [.init(symbol: "", text: text)],
                              pace: nil, waiting: false, idle: false, outcome: party.outcome)
         }
         if box != shownBox {

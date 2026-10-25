@@ -5,7 +5,8 @@ import SwiftUI
 // Mini golf, hidden behind the "in corso" dot and unlocked at its 101st click: hold the dot and
 // pull it back like a slingshot, let go, and it flies off bouncing around the list. Where the dot
 // was there is now a hole: get the ball back in and fireworks go off. Otherwise it stops somewhere
-// and can be pulled again from there.
+// and can be pulled again from there. From 5 holes in one in a row (the combo) the course has walls
+// and mushrooms to bounce off (GolfObstacle, in GolfRules.swift).
 
 struct GolfBall: Equatable {
     var position: CGPoint
@@ -25,6 +26,9 @@ enum Golf {
     static func advance(_ ball: inout GolfBall, dt: CGFloat, size: CGSize, hole: CGPoint) -> Bool {
         advance(&ball, dt: dt, size: size, holes: [hole], rules: GolfRules()) != nil
     }
+
+    /// "1 sponda", "3 sponde".
+    static func cushions(_ n: Int) -> String { n == 0 ? "nessuna sponda" : n == 1 ? "1 sponda" : "\(n) sponde" }
 
     /// Distance from point p to the segment a-b.
     static func distance(from p: CGPoint, toSegment a: CGPoint, _ b: CGPoint) -> CGFloat {
@@ -192,6 +196,9 @@ final class GolfGame: ObservableObject {
     /// course's name picks the one of the next game.
     @Published private(set) var rules = GolfRules()
     @Published private(set) var nextField: CampoMinigolf?
+    /// The hole of the round of the day this game plays (GolfRound), nil in a free game: the 18
+    /// are played until tomorrow.
+    @Published private(set) var roundHole: GolfRoundHole?
     /// Where the ball can drop: the billiards' six pockets (at the list's edges, as it is now), or
     /// the hole where the dot was.
     var targets: [CGPoint] { rules.pockets ? rules.pocketCenters(size) : hole.map { [$0] } ?? [] }
@@ -203,8 +210,13 @@ final class GolfGame: ObservableObject {
     private var timer: Timer?
     private var lastTick: CFTimeInterval = 0
     private var giveUp: DispatchWorkItem?
+    /// The ball started somewhere else: the drag of the dot that started the game does not shoot.
+    private var dotStillHeld = false
+    /// The launch speed of the last shot: under a fifth of it the ball can be caught.
+    private var shotSpeed: CGFloat = 0
 
-    /// Pulling the dot (which becomes the ball, its place the hole) or the ball at rest.
+    /// Pulling the dot (which becomes the ball, its place the hole) or the ball at rest. From hole
+    /// 6 of the round the ball appears somewhere else, to be pulled from there.
     func pull(from start: CGPoint, to point: CGPoint) {
         if ball == nil {
             hole = start
@@ -213,27 +225,56 @@ final class GolfGame: ObservableObject {
             gameStart = Date().timeIntervalSince1970
             totalCushions = 0
             nearMisses = 0
-            board = GolfBoard(GolfStats.load())
+            let stats = GolfStats.load()
+            board = GolfBoard(stats)
             rules = GolfRules.current()
             nextField = nil
+            let card = stats.round()
+            if let n = GolfRules.debugHole ?? card.nextHole {
+                let playing = GolfRoundHole(round: GolfRound(day: card.day, needs: card.needs), hole: n)
+                roundHole = playing
+                rules.holeCushions = playing.cushions
+                rules = rules.withObstacles(GolfRound.obstacles(hole: n), size: size, hole: start)
+                var random = SystemRandomNumberGenerator()
+                if GolfRound.ballAtRandom(hole: n), let elsewhere = rules.ballStart(size: size, hole: start, using: &random) {
+                    ball = GolfBall(position: elsewhere, velocity: .zero, leftHole: true)
+                    dotStillHeld = true
+                    waitForShot()
+                }
+            } else { // the round played: a free game, with the combo's obstacles
+                roundHole = nil
+                rules = rules.withObstacles(GolfObstacle.count(combo: board.combo), size: size, hole: start)
+            }
         }
-        guard let b = ball, b.velocity == .zero, sunkAt == nil else { return }
+        guard !dotStillHeld, var b = ball, sunkAt == nil else { return }
+        if b.velocity != .zero {
+            // Still rolling, but slowly: caught where it is, and the shot is over.
+            guard GolfRules.catchable(speed: hypot(b.velocity.dx, b.velocity.dy), shot: shotSpeed) else { return }
+            stop()
+            totalCushions += b.cushions
+            b.velocity = .zero
+            ball = b
+        }
         giveUp?.cancel()
         aim = (b.position, point)
     }
 
-    /// Let go: off it goes, opposite to the pull, faster the longer the pull.
+    /// Let go: off it goes, opposite to the pull, faster the longer the pull (GolfRules.launchSpeed).
     func release() {
-        guard var b = ball, let a = aim else { return }
-        aim = nil
-        var v = CGVector(dx: (a.from.x - a.to.x) * rules.pullPower, dy: (a.from.y - a.to.y) * rules.pullPower)
-        let speed = hypot(v.dx, v.dy)
-        guard speed > 40 else {
-            if shots == 0 { reset() } // a press without a pull: the dot goes back in its place
+        if dotStillHeld {
+            dotStillHeld = false
             return
         }
-        if speed > rules.maxSpeed { v = CGVector(dx: v.dx / speed * rules.maxSpeed, dy: v.dy / speed * rules.maxSpeed) }
-        b.velocity = v
+        guard var b = ball, let a = aim else { return }
+        aim = nil
+        let dx = a.from.x - a.to.x, dy = a.from.y - a.to.y, pull = hypot(dx, dy)
+        guard pull > GolfRules.minPull else {
+            // A press without a pull: the dot goes back in its place; a ball elsewhere stays.
+            if shots == 0, b.position == hole { reset() } else { waitForShot() }
+            return
+        }
+        shotSpeed = rules.launchSpeed(pull: pull)
+        b.velocity = CGVector(dx: dx / pull * shotSpeed, dy: dy / pull * shotSpeed)
         b.cushions = 0
         ball = b
         shots += 1
@@ -252,6 +293,7 @@ final class GolfGame: ObservableObject {
         lastTick = now
         guard var b = ball, hole != nil, size.width > 0 else { return stop() }
         let from = b.position
+        let wasAway = b.leftHole
         let targets = self.targets
         if let sunk = Golf.advance(&b, dt: dt, size: size, holes: targets, rules: rules) {
             b.position = sunk
@@ -270,8 +312,8 @@ final class GolfGame: ObservableObject {
             return
         }
         ball = b
-        // A pass close to the hole that did not drop: once a shot.
-        if b.leftHole, !nearMissThisShot,
+        // A pass close to the hole that did not drop: once a shot, and not the shot leaving it.
+        if wasAway, !nearMissThisShot,
            targets.contains(where: { Golf.distance(from: $0, toSegment: from, b.position) < rules.holeRadius * 2.2 }) {
             nearMissThisShot = true
             nearMisses += 1
@@ -285,15 +327,20 @@ final class GolfGame: ObservableObject {
         if b.velocity == .zero {
             stop()
             totalCushions += b.cushions
-            // Left alone for a minute and a half, the ball goes back to being the dot: the game is
-            // lost (and so is the streak).
-            let work = DispatchWorkItem { [weak self] in
-                _ = self?.finish(sunk: false, cushions: 0)
-                self?.reset()
-            }
-            giveUp = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 90, execute: work)
+            waitForShot()
         }
+    }
+
+    /// Left alone for a minute and a half, the ball goes back to being the dot: the game is lost
+    /// (and so is the streak; in the round, a "–" on the hole).
+    private func waitForShot() {
+        giveUp?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            _ = self?.finish(sunk: false, cushions: 0)
+            self?.reset()
+        }
+        giveUp = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 90, execute: work)
     }
 
     private func stop() {
@@ -306,8 +353,13 @@ final class GolfGame: ObservableObject {
         guard let start = gameStart, shots > 0 else { return nil }
         gameStart = nil
         var stats = GolfStats.load()
-        let r = stats.finish(start: start, end: Date().timeIntervalSince1970, shots: shots, sunk: sunk,
+        var r = stats.finish(start: start, end: Date().timeIntervalSince1970, shots: shots, sunk: sunk,
                              cushions: cushions, totalCushions: totalCushions, nearMisses: nearMisses)
+        r.obstacles = rules.obstacles.count
+        if let playing = roundHole, GolfRules.debugHole == nil {
+            r.roundHole = playing.hole
+            r.round = stats.record(playing.round, shots: sunk ? shots : 0, cushions: sunk ? cushions : 0)
+        }
         stats.save()
         board = GolfBoard(stats)
         // 69 cushions in all: the dinosaur comes, once, after the hole's own show.
@@ -322,6 +374,20 @@ final class GolfGame: ObservableObject {
             }
         }
         return r
+    }
+
+    /// Four shots gone wrong in a hole of the round, the ball at rest: the way out shows.
+    var canGoClassic: Bool {
+        roundHole != nil && shots >= GolfRound.missesBeforeClassic && sunkAt == nil && ball?.velocity == .zero
+    }
+
+    /// The way out: this game becomes a classic one, no cushions to make and no obstacles. The
+    /// round's hole stays to be played, from the next game.
+    func goClassic() {
+        guard canGoClassic else { return }
+        roundHole = nil
+        rules.holeCushions = 0
+        rules.obstacles = []
     }
 
     /// A click on the course's name while playing: the next open course, from the next game.
@@ -342,15 +408,19 @@ final class GolfGame: ObservableObject {
         sunkAt = nil
         shots = 0
         sunkCushions = 0
+        rules.obstacles = [] // the next game places its own
+        roundHole = nil
+        dotStillHeld = false
     }
 
     deinit { timer?.invalidate() }
 }
 
-/// What the player sees while playing: the record, the streak, the challenge of the day.
+/// What the player sees while playing: the record, the streak, the combo, the challenge of the day.
 struct GolfBoard: Equatable {
     var record = 0
     var streak = 0
+    var combo = 0
     var challenge = GolfChallenge.of().text
     var challengeDone = false
 
@@ -359,6 +429,7 @@ struct GolfBoard: Equatable {
     init(_ stats: GolfStats) {
         record = stats.bestCushions
         streak = stats.streak
+        combo = GolfRules.debugCombo ?? stats.combo
         challenge = GolfChallenge.of().text
         challengeDone = stats.challengeDoneToday
     }
@@ -381,6 +452,10 @@ struct GolfLayer: View {
     @ObservedObject var game: GolfGame
     /// The pointer on the record, streak and challenge line: shown in full only then.
     @State private var boardHover = false
+    @State private var classicHover = false
+    /// Where that line goes: "basso" (the foot of the list), "alto" (over its header) or "via"
+    /// (hidden, only its ⋯ left). Kept in the preferences.
+    @AppStorage("golfBoard") private var boardPlace = "basso"
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -405,12 +480,37 @@ struct GolfLayer: View {
                 }
                 if game.ball != nil, game.sunkAt == nil {
                     // Muted while you play; the pointer on it brings it up. Only the line itself
-                    // takes the pointer, the rest of the list stays playable.
-                    boardView
-                        .opacity(boardHover ? 1 : 0.3)
-                        .onHover { inside in withAnimation(.easeOut(duration: 0.18)) { boardHover = inside } }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                        .padding(.bottom, 2)
+                    // takes the pointer, the rest of the list stays playable. Its ⋯ moves it to the
+                    // top or the foot of the list, or hides it down to the ⋯ alone.
+                    Group {
+                        if boardPlace == "via" {
+                            boardMenu.opacity(boardHover ? 1 : 0.35)
+                        } else {
+                            boardView.opacity(boardHover ? 1 : 0.3)
+                        }
+                    }
+                    .onHover { inside in withAnimation(.easeOut(duration: 0.18)) { boardHover = inside } }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity,
+                           alignment: boardPlace == "via" ? .bottomTrailing : boardPlace == "alto" ? .top : .bottom)
+                    .padding(boardPlace == "alto" ? .top : .bottom, 2)
+                }
+                if game.canGoClassic, let ball = game.ball {
+                    // Small and see-through, by the ball: the way out of a hole of the round.
+                    Button { game.goClassic() } label: {
+                        Text("gioca classico")
+                            .font(.system(size: 10, weight: .semibold, design: .rounded))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(Color(nsColor: .windowBackgroundColor).opacity(0.7)))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .opacity(classicHover ? 1 : 0.45)
+                    .onHover { classicHover = $0 }
+                    .help("Quattro tiri a vuoto: con un clic questa partita diventa classica, senza sponde da fare e senza ostacoli. La buca del giro resta da fare")
+                    .reportsClickFrame()
+                    .position(x: min(max(ball.position.x, 40), geo.size.width - 40),
+                              y: ball.position.y + 22 > geo.size.height - 8 ? ball.position.y - 22 : ball.position.y + 22)
                 }
                 if game.nearMissAt != nil, let hole = game.hole {
                     Text("😱 Uuuh!")
@@ -435,20 +535,12 @@ struct GolfLayer: View {
     }
 
     /// Record, streak and today's challenge, at the foot of the list while playing: muted, on a
-    /// background only with the pointer on it.
+    /// background only with the pointer on it. The challenge only when it fits whole; else it is the
+    /// first line of the ⋯ menu.
     private var boardView: some View {
-        HStack(spacing: 10) {
-            // The course and the club: a click picks the course of the next game.
-            Button { game.switchField() } label: {
-                Text(game.nextField.map { "\(game.rules.label) → \(GolfRules.short($0))" } ?? game.rules.label)
-                    .underline(true, color: Color.secondary.opacity(0.4)).lineLimit(1).fixedSize()
-            }
-            .buttonStyle(.plain)
-            .help("Il campo della prossima partita: un clic per cambiarlo, tra quelli aperti dalle buche fatte")
-            Text("🏆 \(game.board.record) sponde")
-            Text("🔥 \(game.board.streak) di fila")
-            Text(game.board.challengeDone ? "📅 sfida vinta" : "📅 \(game.board.challenge)")
-                .lineLimit(1)
+        ViewThatFits(in: .horizontal) {
+            strip(challenge: true)
+            strip(challenge: false)
         }
         .font(.system(size: 10.5, weight: .semibold, design: .rounded))
         .foregroundStyle(.secondary)
@@ -457,11 +549,70 @@ struct GolfLayer: View {
         .background(Capsule().fill(Color(nsColor: .windowBackgroundColor).opacity(boardHover ? 0.88 : 0)))
     }
 
+    private var challengeText: String {
+        game.board.challengeDone ? "📅 sfida vinta" : "📅 \(game.board.challenge)"
+    }
+
+    private func strip(challenge: Bool) -> some View {
+        HStack(spacing: 10) {
+            // The course and the club: a click picks the course of the next game.
+            Button { game.switchField() } label: {
+                Text(game.nextField.map { "\(game.rules.label) → \(GolfRules.short($0))" } ?? game.rules.label)
+                    .underline(true, color: Color.secondary.opacity(0.4)).lineLimit(1).fixedSize()
+            }
+            .buttonStyle(.plain)
+            .help("Il campo della prossima partita: un clic per cambiarlo, tra quelli aperti dalle buche fatte")
+            .reportsClickFrame() // in the panel, the clicks reach only the frames reported
+            if let playing = game.roundHole {
+                // The round of the day first: the hole and its cushions.
+                Text("⛳ Buca \(playing.hole)/\(GolfRound.holes) · \(Golf.cushions(playing.cushions))").fixedSize()
+                    .help("Il giro del giorno: 18 buche, e ognuna entra solo con almeno quelle sponde nel tiro. Dalla 6 ostacoli e palla a caso. Domani un giro nuovo")
+                Text("🔥 \(game.board.streak) di fila").lineLimit(1)
+            } else {
+                Text("🏆 \(game.board.record) sponde").fixedSize()
+                // With the combo next to it, short, so the challenge keeps its room.
+                Text("🔥 \(game.board.streak) di fila" + (game.board.combo > 0 ? " · 🎯 \(game.board.combo)" : "")).fixedSize()
+                    .help(game.board.combo > 0 ? "🎯 La combo: hole in one di fila. A 5 arrivano gli ostacoli, poi uno in più a ogni hole in one, fino a 4" : "")
+                if challenge { Text(challengeText).fixedSize() }
+            }
+            boardMenu
+        }
+    }
+
+    /// The line's ⋯: to the top or the foot of the list, hidden, or back again; and the challenge.
+    private var boardMenu: some View {
+        Menu {
+            Text(game.board.challengeDone ? "📅 Sfida del giorno vinta" : "📅 Sfida del giorno: \(game.board.challenge)")
+            Divider()
+            switch boardPlace {
+            case "alto":
+                Button("Sposta in basso") { boardPlace = "basso" }
+            case "via":
+                Button("Mostra in basso") { boardPlace = "basso" }
+                Button("Mostra in alto") { boardPlace = "alto" }
+            default:
+                Button("Sposta in alto") { boardPlace = "alto" }
+            }
+            if boardPlace != "via" {
+                Button("Nascondi (resta solo ⋯)") { boardPlace = "via" }
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle").font(.system(size: 12, weight: .semibold))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(boardPlace == "via" ? "La striscia del minigolf è nascosta: un clic per riaverla" : "Sposta o nascondi questa striscia")
+        .reportsClickFrame()
+    }
+
     private func draw(_ ctx: inout GraphicsContext, size: CGSize) {
         let rules = game.rules
         if game.hole != nil, let ground = rules.ground(CampoStyle(scheme)) {
             ctx.fill(Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 8), with: .color(ground))
         }
+        let s = CampoStyle(scheme)
+        for o in rules.obstacles { draw(o, in: &ctx, s) }
         for hole in game.targets {
             let r = rules.holeRadius
             let cup = Path(ellipseIn: CGRect(x: hole.x - r, y: hole.y - r * (rules.pockets ? 1 : 0.6), width: r * 2,
@@ -471,7 +622,15 @@ struct GolfLayer: View {
                 ctx.stroke(cup, with: .color(.secondary.opacity(0.5)), lineWidth: 1) // seen on the dark felt too
             } else {
                 ctx.draw(Text("⛳").font(.system(size: 15)), at: CGPoint(x: hole.x + 6, y: hole.y - 13))
+                if let need = game.roundHole?.cushions, need > 0 {
+                    tag(Golf.cushions(need), at: CGPoint(x: hole.x, y: hole.y + 15), in: &ctx)
+                }
             }
+        }
+        // In the round, while the ball rolls: its cushions so far against the ones the hole wants.
+        if game.roundHole != nil, rules.cushionsNeeded > 0, let ball = game.ball, ball.velocity != .zero {
+            tag("\(min(ball.cushions, rules.cushionsNeeded))/\(rules.cushionsNeeded)", at: CGPoint(x: ball.position.x, y: ball.position.y - 15),
+                in: &ctx, done: ball.cushions >= rules.cushionsNeeded)
         }
         guard let aim = game.aim else { return }
         // The band, from the ball to the pointer, and where the shot goes.
@@ -480,12 +639,51 @@ struct GolfLayer: View {
         band.addLine(to: aim.to)
         ctx.stroke(band, with: .color(.secondary.opacity(0.8)), style: StrokeStyle(lineWidth: 2, lineCap: .round))
         let dx = aim.from.x - aim.to.x, dy = aim.from.y - aim.to.y
-        let power = min(1, hypot(dx, dy) * rules.pullPower / rules.maxSpeed)
+        let power = rules.launchSpeed(pull: hypot(dx, dy)) / rules.maxSpeed
         var shot = Path()
         shot.move(to: aim.from)
         shot.addLine(to: CGPoint(x: aim.from.x + dx * 1.2, y: aim.from.y + dy * 1.2))
         let color = power > 0.75 ? Pace.red.color : power > 0.4 ? Pace.yellow.color : Pace.green.color
         ctx.stroke(shot, with: .color(color), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: [5, 5]))
+    }
+
+    /// A small label on a pale capsule, readable over the rows; green once its goal is reached.
+    private func tag(_ text: String, at p: CGPoint, in ctx: inout GraphicsContext, done: Bool = false) {
+        let label = ctx.resolve(Text(text).font(.system(size: 10, weight: .heavy, design: .rounded))
+            .foregroundColor(done ? Pace.green.color : .primary))
+        let m = label.measure(in: CGSize(width: 200, height: 30))
+        let box = CGRect(x: p.x - m.width / 2 - 5, y: p.y - m.height / 2 - 1, width: m.width + 10, height: m.height + 2)
+        ctx.fill(Path(roundedRect: box, cornerRadius: box.height / 2), with: .color(Color(nsColor: .windowBackgroundColor).opacity(0.9)))
+        ctx.draw(label, at: p)
+    }
+
+    /// A wooden wall, a board with its grain, or a red mushroom with white dots; both with a shadow.
+    private func draw(_ o: GolfObstacle, in ctx: inout GraphicsContext, _ s: CampoStyle) {
+        let f = o.frame
+        switch o.kind {
+        case .wall:
+            let board = Path(roundedRect: f, cornerRadius: 3)
+            let across = f.width > f.height
+            ctx.fill(Path(roundedRect: f.offsetBy(dx: 1, dy: 2), cornerRadius: 3), with: .color(.black.opacity(0.25)))
+            ctx.fill(board, with: .linearGradient(Gradient(colors: [s.wood, s.woodDeep]), startPoint: f.origin,
+                                                  endPoint: across ? CGPoint(x: f.minX, y: f.maxY) : CGPoint(x: f.maxX, y: f.minY)))
+            var grain = Path()
+            grain.move(to: across ? CGPoint(x: f.minX + 5, y: f.midY) : CGPoint(x: f.midX, y: f.minY + 5))
+            grain.addLine(to: across ? CGPoint(x: f.maxX - 5, y: f.midY) : CGPoint(x: f.midX, y: f.maxY - 5))
+            ctx.stroke(grain, with: .color(s.woodDeep.opacity(0.8)), lineWidth: 1)
+            ctx.stroke(board, with: .color(s.woodDeep), lineWidth: 1)
+        case .mushroom:
+            let cap = Path(ellipseIn: f)
+            ctx.fill(Path(ellipseIn: f.offsetBy(dx: 1, dy: 2)), with: .color(.black.opacity(0.25)))
+            ctx.fill(cap, with: .radialGradient(Gradient(colors: [s.flag.opacity(0.8), s.flag]),
+                                                center: CGPoint(x: f.midX - 3, y: f.midY - 3), startRadius: 0, endRadius: f.width * 0.7))
+            let dots: [(dx: CGFloat, dy: CGFloat, r: CGFloat)] = [(-4, -3, 2.2), (3.5, -3.5, 1.7), (1, 3.5, 2)]
+            for d in dots {
+                ctx.fill(Path(ellipseIn: CGRect(x: f.midX + d.dx - d.r, y: f.midY + d.dy - d.r, width: d.r * 2, height: d.r * 2)),
+                         with: .color(s.carved))
+            }
+            ctx.stroke(cap, with: .color(.black.opacity(0.25)), lineWidth: 1)
+        }
     }
 }
 
@@ -506,7 +704,32 @@ struct HoleInOne: View {
         var out = [line.joined(separator: "   ")]
         if r.newCushionRecord { out.append("🏆 Nuovo record di sponde!") }
         if r.challengeDone { out.append("📅 Sfida del giorno vinta!") }
+        if let hole = r.roundHole, let card = r.round {
+            out.append(roundNews(hole, card))
+            if r.combo >= 2 { out.append("🎯 Combo \(r.combo)") } // in the round the obstacles come from the hole
+        } else if r.combo >= 2 {
+            out.append(comboNews(r.combo))
+        } else if r.combo == 0, r.obstacles > 0 {
+            out.append("🧱 Combo rotta: via gli ostacoli")
+        }
         return out
+    }
+
+    /// The round after a hole: what the next hole wants, or the round's score once the 18 are played.
+    private func roundNews(_ hole: Int, _ card: GolfRoundCard) -> String {
+        guard let next = card.nextHole else {
+            let par = card.overPar == 0 ? "in par" : card.overPar > 0 ? "+\(card.overPar) sul par" : "−\(-card.overPar) sul par"
+            return "🏁 Giro finito: \(card.holesMade) buche su \(GolfRound.holes), \(par)"
+        }
+        let need = card.needs.indices.contains(next - 1) ? card.needs[next - 1] : 0
+        return "⛳ Buca \(hole) di \(GolfRound.holes) · " + (need == 0 ? "la \(next) entra anche dritta" : "la \(next) vuole \(Golf.cushions(need))")
+    }
+
+    /// The combo after a hole in one, and what it brings to the next game.
+    private func comboNews(_ n: Int) -> String {
+        if n < 5 { return "🎯 Combo \(n) · a 5 arrivano gli ostacoli" }
+        if n == 5 { return "🎯 Combo 5 · arrivano gli ostacoli!" }
+        return GolfObstacle.count(combo: n) > GolfObstacle.count(combo: n - 1) ? "🎯 Combo \(n) · un ostacolo in più" : "🎯 Combo \(n)!"
     }
 
     static func duration(_ level: Int) -> Double { level >= 3 ? 5.5 : level >= 1 ? 4.2 : 3.3 }

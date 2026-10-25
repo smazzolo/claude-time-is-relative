@@ -70,7 +70,8 @@ enum DashWidget: String, CaseIterable, Codable, Identifiable {
         case .heat: return [.s1x1, .s2x2, .s3x2, .s4x2]
         case .history: return [.s2x2, .s3x2, .s3x3, .s4x2, .s4x3, .s4x4]
         case .funStats: return [.s2x2, .s3x2, .s4x2]
-        case .gems, .minigolf: return [.s2x1, .s4x4]
+        // The whole mine or mini golf card is about 700 points high: 5 rows show it without scrolling.
+        case .gems, .minigolf: return [.s2x1, .s4x4, .s4x5]
         // The map is 1200 × 720: the whole width, and 5 rows to show it nearly whole.
         case .campo: return [.s4x4, .s4x5]
         }
@@ -689,7 +690,7 @@ struct DashWidgetView: View {
         case .funStats: FunStatsWidget(model: model, size: size)
         case .gems:
             GemsWidget(stats: DashDebug.gems ? GemStats.sample() : GemStats(model.all),
-                       size: size)
+                       mine: DashDebug.gems ? MineStats.sample() : MineStats(model.all), size: size)
         case .minigolf:
             MinigolfWidget(store: DashboardController.shared.store, played: model.all.filter { $0.estimate != nil }.count, size: size)
         case .campo: CampoWidget(model: model, size: size)

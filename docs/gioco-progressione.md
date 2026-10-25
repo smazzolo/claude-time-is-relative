@@ -69,7 +69,7 @@ Le soglie dei punti sono quelle dei livelli di oggi **[c'è già]**. Prove e pot
 | Fairway | widget **[cambia]** | Il widget dell'iPhone in verde prato. Oggi si vince a 10.000 punti. | `WidgetTheme.isUnlocked` (Gems.swift); lo stile scelto va in `/status` (PhoneServer.swift) e lo legge `TaskETA.js` |
 | Il consiglio del caddie | aiuto **[nuovo]** | A ogni nuovo giro, una riga nel pannello e nel widget: «se servono più di 3 strumenti, chiedi medium». Il testo esiste già nella dashboard ("Cosa ti dicono adesso") e nell'analisi del lunedì: cambia dove si vede. | `GemsGuide.reading` (Gems.swift) riusato; un campo in `PhoneGame`; una riga nel pannello (Views.swift) |
 | Mulligan | stime **[nuovo]** | Una volta al giorno il primo bogey non rompe la serie. Si usa da solo, e solo se la serie è almeno di 3. Il sasso resta un sasso (0 punti). | il ciclo della serie in `GemStats.init` (Gems.swift) |
-| Mazza forte | minigolf **[nuovo]** | Tiri più lunghi: la pallina parte più forte e fa più sponde, che valgono 50 punti l'una. Vale su tutti i campi del minigolf. | `Golf.pullPower` 7 → 9, `Golf.maxSpeed` 1500 → 2100; i colori della linea di tiro si misurano sul nuovo massimo (`power` in `draw`) |
+| Mazza forte | minigolf **[nuovo]** | Tiri più lunghi: la pallina parte più forte e fa più sponde, che valgono 50 punti l'una. Vale su tutti i campi del minigolf. | `Golf.maxSpeed` 1500 → 2100 (dalla v2.8 la forza cresce col quadrato del trascinamento, piena a 240 punti); i colori della linea di tiro si misurano sul nuovo massimo (`power` in `draw`) |
 | Golf di notte | widget **[cambia]** | Il widget notturno, con le gemme che brillano. Oggi si vince con 10 gemme di fila. | come Fairway |
 | Buca doppia | stime **[nuovo]** | In ogni giro una buca vale doppio. Si sa dall'inizio del giro quale («la 7 vale doppio»), uguale su Mac, iPhone e Touch Bar. | i punti in `GemStats.init`; il numero della buca ricavato da giorno e giro, niente di salvato |
 | Trofeo | widget **[cambia]** | Il widget oro. Oggi si vince a 40.000 punti. | come Fairway |
@@ -88,7 +88,7 @@ Il minigolf segreto diventa il premio delle stime: più buche fai con le stime, 
 
 | Campo | Si apre | Cosa cambia | Cosa tocca in Golf.swift |
 |---|---|---|---|
-| Prato **[c'è già]** | subito | il minigolf di oggi | `pullPower` 7, `maxSpeed` 1500, `friction` 0,55, `restitution` 0,8, stop sotto 12 pt/s, `holeRadius` 14, una buca dove c'era il pallino |
+| Prato **[c'è già]** | subito | il minigolf di oggi | forza col quadrato del trascinamento (piena a 240 punti, v2.8), `maxSpeed` 1500, `friction` 0,55, `restitution` 0,8, stop sotto 12 pt/s, `holeRadius` 14, una buca dove c'era il pallino |
 | Campo ghiacciato | 200 buche fatte | la pallina scivola: rallenta pochissimo, rimbalza di più, si ferma tardi. Se passa sulla buca troppo veloce ci salta sopra | `friction` 0,55 → 0,85; `restitution` 0,8 → 0,9; stop 12 → 5 pt/s; nuovo `captureSpeed` 900 (sopra, niente buca); colore della pallina e del fondo |
 | Biliardo | 888 buche fatte | sei buche, ai quattro angoli e a metà dei lati lunghi; conta solo di sponda | `restitution` 0,8 → 0,92; `friction` 0,55 → 0,6; `holeRadius` 14 → 11 con 6 buche invece di una; nuovo `cushionsNeeded` 1; colore panno |
 

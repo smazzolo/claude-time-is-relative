@@ -138,6 +138,7 @@ struct Stripes: View {
 struct StateBadge: View {
     let item: TaskItem
     var dotClicks = 0
+    var dotRun: Int? = nil
     var onDot: ((Double) -> Void)? = nil
     var onUnlock: (() -> Void)? = nil
     @Environment(\.golf) private var golf
@@ -149,7 +150,7 @@ struct StateBadge: View {
                 Label("ti aspetta", systemImage: "hand.raised.fill").foregroundStyle(Color.orange)
             case .running:
                 // The dot is an easter egg (see DotFeedback.swift and TaskStore.tapDot).
-                RunningDot(dotClicks: dotClicks, onDot: onDot, golf: golf, onUnlock: onUnlock)
+                RunningDot(dotClicks: dotClicks, onDot: onDot, golf: golf, onUnlock: onUnlock, run: dotRun)
             case .background:
                 Label("in background", systemImage: "hourglass").foregroundStyle(Color.secondary)
             case .stale:
@@ -240,6 +241,7 @@ struct TaskRow: View {
     var hidePrompts = false
     var onClose: (() -> Void)? = nil
     var dotClicks = 0
+    var dotRun: Int? = nil
     var onDot: ((Double) -> Void)? = nil
     var onUnlock: (() -> Void)? = nil
 
@@ -255,7 +257,7 @@ struct TaskRow: View {
                 if let onClose, item.state == .done || item.state == .stale {
                     DoneButton(stale: item.state == .stale, action: onClose)
                 } else {
-                    StateBadge(item: item, dotClicks: dotClicks, onDot: onDot, onUnlock: onUnlock)
+                    StateBadge(item: item, dotClicks: dotClicks, dotRun: dotRun, onDot: onDot, onUnlock: onUnlock)
                 }
             }
             BarView(elapsed: elapsed, estimate: item.estimate, range: item.range, pace: pace,
@@ -373,7 +375,7 @@ struct GroupView: View {
         let waiting = group.main.state == .waiting
         VStack(alignment: .leading, spacing: 7) {
             TaskRow(item: group.main, now: store.now, hidePrompts: store.hidePrompts,
-                    onClose: group.closable ? close : nil, dotClicks: store.dotClicks,
+                    onClose: group.closable ? close : nil, dotClicks: store.dotClicks, dotRun: store.dotRun,
                     onDot: { store.tapDot(held: $0) }, onUnlock: { store.unlockGolf(by: "tasti") })
                 .overlay {
                     if let celebration = store.celebrations[group.main.key] {

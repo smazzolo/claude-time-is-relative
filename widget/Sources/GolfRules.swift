@@ -6,15 +6,37 @@ import SwiftUI
 // the billiards at 888) and the strong club (hole 4 of Il campo closed). Picked once, when a game
 // starts, from CampoNow's engine (read again only when the index changes) and kept until the game
 // ends: nothing runs while the game is closed, and the 60-a-second timer still runs only while the
-// ball rolls (on the ice it rolls longer, that is all).
+// ball rolls (on the ice it rolls longer, that is all). The course can also have obstacles, placed
+// when the game starts and drawn still: walls and mushrooms, from hole 6 of the round of the day
+// (GolfRound) or, in a free game, from 5 holes in one in a row (the combo).
 
 struct GolfRules: Equatable {
     var field: CampoMinigolf = .prato
     var strongClub = false
+    /// This game's obstacles (GolfObstacle): from hole 6 of the round of the day, or, in a free
+    /// game, from the combo (none under 5 holes in one in a row).
+    var obstacles: [GolfObstacle] = []
+    /// The cushions the hole of the round of the day asks for (GolfRound).
+    var holeCushions = 0
 
-    /// Launch speed per point of pull, and the most it can be: the strong club shoots longer.
-    var pullPower: CGFloat { strongClub ? 9 : 7 }
+    /// The fastest launch: the strong club shoots longer.
     var maxSpeed: CGFloat { strongClub ? 2100 : 1500 }
+
+    /// The pull (points) that gives the full speed, on any club.
+    static let fullPull: CGFloat = 240
+    /// Shorter than this a pull is only a press, not a shot.
+    static let minPull: CGFloat = 6
+
+    /// The launch speed of a pull this long: it grows with the square of the pull, so the first
+    /// points give soft shots and the full speed comes only at the end. Never under a soft putt.
+    func launchSpeed(pull: CGFloat) -> CGFloat {
+        let x = min(1, pull / GolfRules.fullPull)
+        return max(45, maxSpeed * x * x)
+    }
+
+    /// A ball still rolling slowly, under a fifth of its shot's speed and under 80 points a second,
+    /// can be caught and pulled again from where it is.
+    static func catchable(speed: CGFloat, shot: CGFloat) -> Bool { speed <= min(shot * 0.2, 80) }
 
     /// Share of the speed kept after one second of rolling, and at each bounce.
     var friction: CGFloat {
@@ -38,8 +60,8 @@ struct GolfRules: Equatable {
     var holeRadius: CGFloat { field == .biliardo ? 11 : 14 }
     /// On the ice a ball faster than this jumps over the hole.
     var captureSpeed: CGFloat? { field == .ghiaccio ? 900 : nil }
-    /// On the billiards a pocket counts only off a cushion.
-    var cushionsNeeded: Int { field == .biliardo ? 1 : 0 }
+    /// On the billiards a pocket counts only off a cushion; in the round, off the hole's cushions.
+    var cushionsNeeded: Int { max(field == .biliardo ? 1 : 0, holeCushions) }
     /// The billiards has six pockets; the other courses one hole, where the dot was.
     var pockets: Bool { field == .biliardo }
 
@@ -92,6 +114,37 @@ struct GolfRules: Equatable {
         return GolfRules(field: debug ?? pick(open: engine.fields, chosen: defaults.string(forKey: key)), strongClub: engine.isOn(.strongClub))
     }
 
+    /// TASKETA_DEBUG_COMBO=N plays as if the combo were N (6: two obstacles), to try them.
+    static let debugCombo = ProcessInfo.processInfo.environment["TASKETA_DEBUG_COMBO"].flatMap { Int($0) }
+    /// TASKETA_DEBUG_HOLE=N plays hole N of today's round every game, without writing it on the card.
+    static let debugHole = ProcessInfo.processInfo.environment["TASKETA_DEBUG_HOLE"].flatMap { Int($0) }
+        .map { min(max($0, 1), GolfRound.holes) }
+
+    /// These rules with `count` obstacles for a game starting now on a list of this size, away from
+    /// the hole (where the ball starts) and from the billiards' pockets.
+    func withObstacles(_ count: Int, size: CGSize, hole: CGPoint) -> GolfRules {
+        var rules = self
+        var clear = [(at: hole, radius: CGFloat(44))]
+        if pockets { clear += pocketCenters(size).map { (at: $0, radius: CGFloat(24)) } }
+        var random = SystemRandomNumberGenerator()
+        rules.obstacles = GolfObstacle.place(count, in: size, clear: clear, using: &random)
+        return rules
+    }
+
+    /// Somewhere at random for the ball to start from (from hole 6 of the round): inside the list,
+    /// well away from the hole, the pockets and the obstacles. Nil when there is no such place.
+    func ballStart(size: CGSize, hole: CGPoint, using random: inout some RandomNumberGenerator) -> CGPoint? {
+        let room = CGRect(origin: .zero, size: size).insetBy(dx: GolfObstacle.gap, dy: GolfObstacle.gap)
+        guard room.width > 0, room.height > 0 else { return nil }
+        let away = [(hole, CGFloat(90))] + (pockets ? pocketCenters(size).map { ($0, CGFloat(40)) } : [])
+        for _ in 0..<80 {
+            let p = CGPoint(x: .random(in: room.minX...room.maxX, using: &random), y: .random(in: room.minY...room.maxY, using: &random))
+            if away.allSatisfy({ hypot(p.x - $0.0.x, p.y - $0.0.y) > $0.1 }),
+               obstacles.allSatisfy({ $0.contact(p, radius: Golf.radius + 12) == nil }) { return p }
+        }
+        return nil
+    }
+
     /// A click on the course's name: the next open course, from the next game on.
     static func choose(after field: CampoMinigolf, _ defaults: UserDefaults = .standard) -> CampoMinigolf {
         let open = CampoNow.shared.engine().fields
@@ -119,12 +172,27 @@ struct GolfRules: Equatable {
 }
 
 extension Golf {
-    /// One step of the ball under these rules: moves, bounces off the edges of the list, slows
-    /// down. The hole it dropped in on the way, if any: only once it has been away from them, on
-    /// the ice only if slow enough, on the billiards only off a cushion.
+    /// One step of the ball under these rules: moves, bounces off the edges of the list and the
+    /// obstacles, slows down. The hole it dropped in on the way, if any: only once it has been away
+    /// from them, on the ice only if slow enough, on the billiards only off a cushion.
     static func advance(_ ball: inout GolfBall, dt: CGFloat, size: CGSize, holes: [CGPoint], rules: GolfRules) -> CGPoint? {
+        // The obstacles are thin: with them the step is cut in pieces no longer than the ball's
+        // radius, so a fast ball never goes through one.
+        let length = hypot(ball.velocity.dx, ball.velocity.dy) * dt
+        let pieces = rules.obstacles.isEmpty ? 1 : max(1, Int((length / radius).rounded(.up)))
+        for _ in 0..<pieces {
+            if let sunk = step(&ball, dt: dt / CGFloat(pieces), size: size, holes: holes, rules: rules) { return sunk }
+            if ball.velocity == .zero { break }
+        }
+        return nil
+    }
+
+    private static func step(_ ball: inout GolfBall, dt: CGFloat, size: CGSize, holes: [CGPoint], rules: GolfRules) -> CGPoint? {
         let from = ball.position
         let speed = hypot(ball.velocity.dx, ball.velocity.dy)
+        // Away from the holes before this step: a hard shot from the hole used to cross it on the
+        // first step and drop back in at once, a hole in one without leaving it.
+        let wasAway = ball.leftHole
         var p = CGPoint(x: from.x + ball.velocity.dx * dt, y: from.y + ball.velocity.dy * dt)
         var v = ball.velocity
         let r = radius, e = rules.restitution
@@ -133,14 +201,94 @@ extension Golf {
         if p.x > maxX { p.x = max(r, 2 * maxX - p.x); v.dx = -v.dx * e; ball.cushions += 1 }
         if p.y < r { p.y = min(maxY, 2 * r - p.y); v.dy = -v.dy * e; ball.cushions += 1 }
         if p.y > maxY { p.y = max(r, 2 * maxY - p.y); v.dy = -v.dy * e; ball.cushions += 1 }
+        // An obstacle pushes the ball back out and bounces it like an edge: a cushion too.
+        for o in rules.obstacles {
+            guard let hit = o.contact(p, radius: r) else { continue }
+            p = hit.point
+            let along = v.dx * hit.normal.dx + v.dy * hit.normal.dy
+            if along < 0 {
+                v = CGVector(dx: v.dx - (1 + e) * along * hit.normal.dx, dy: v.dy - (1 + e) * along * hit.normal.dy)
+                ball.cushions += 1
+            }
+        }
         let keep = pow(rules.friction, dt)
         v = CGVector(dx: v.dx * keep, dy: v.dy * keep)
         if hypot(v.dx, v.dy) < rules.stopSpeed { v = .zero }
         ball.position = p
         ball.velocity = v
         if !ball.leftHole && holes.allSatisfy({ hypot(p.x - $0.x, p.y - $0.y) > 28 }) { ball.leftHole = true }
-        guard ball.leftHole, ball.cushions >= rules.cushionsNeeded, speed <= (rules.captureSpeed ?? .infinity) else { return nil }
+        guard wasAway, ball.cushions >= rules.cushionsNeeded, speed <= (rules.captureSpeed ?? .infinity) else { return nil }
         return holes.first { distance(from: $0, toSegment: from, p) < rules.holeRadius }
+    }
+}
+
+// MARK: - the obstacles
+
+/// An obstacle on the course, as in a real mini golf: a wooden wall or a round mushroom. One comes
+/// at 5 holes in one in a row, one more at each hole in one after, at most 4; they stay while the
+/// combo holds, in new places every game, on every course. A bounce off one is a cushion.
+struct GolfObstacle: Equatable {
+    enum Kind { case wall, mushroom }
+    var kind: Kind
+    /// The wall's board, or the square around the mushroom.
+    var frame: CGRect
+
+    static let wallLength: CGFloat = 60, wallThickness: CGFloat = 8, mushroomRadius: CGFloat = 10
+    /// Room kept free for the ball, between two obstacles and from the edges.
+    static let gap: CGFloat = 20
+
+    static func count(combo: Int) -> Int { combo < 5 ? 0 : min(4, combo - 4) }
+
+    /// Where a ball of this radius touching it goes back out to, and in which direction; nil when
+    /// it does not touch it.
+    func contact(_ p: CGPoint, radius r: CGFloat) -> (point: CGPoint, normal: CGVector)? {
+        let center: CGPoint, reach: CGFloat
+        switch kind {
+        case .mushroom:
+            center = CGPoint(x: frame.midX, y: frame.midY)
+            reach = frame.width / 2 + r
+        case .wall:
+            // The nearest point of the board: a side, or a corner, which bounces like a round one.
+            center = CGPoint(x: min(max(p.x, frame.minX), frame.maxX), y: min(max(p.y, frame.minY), frame.maxY))
+            reach = r
+            if center == p { // the centre inside the board: out by the nearest side
+                let sides = [(p.x - frame.minX, CGVector(dx: -1, dy: 0)), (frame.maxX - p.x, CGVector(dx: 1, dy: 0)),
+                             (p.y - frame.minY, CGVector(dx: 0, dy: -1)), (frame.maxY - p.y, CGVector(dx: 0, dy: 1))]
+                let (depth, n) = sides.min { $0.0 < $1.0 }!
+                return (CGPoint(x: p.x + n.dx * (depth + r), y: p.y + n.dy * (depth + r)), n)
+            }
+        }
+        let dx = p.x - center.x, dy = p.y - center.y, d = hypot(dx, dy)
+        guard d < reach else { return nil }
+        let n = d > 0 ? CGVector(dx: dx / d, dy: dy / d) : CGVector(dx: 0, dy: -1)
+        return (CGPoint(x: center.x + n.dx * reach, y: center.y + n.dy * reach), n)
+    }
+
+    /// `count` obstacles at random on a list of this size, a wall first and then a mushroom in turn,
+    /// away from the edges, from each other and from the given spots. Fewer when they do not fit.
+    static func place(_ count: Int, in size: CGSize, clear: [(at: CGPoint, radius: CGFloat)],
+                      using random: inout some RandomNumberGenerator) -> [GolfObstacle] {
+        let room = CGRect(origin: .zero, size: size).insetBy(dx: gap, dy: gap)
+        var out: [GolfObstacle] = []
+        for i in 0..<count {
+            for _ in 0..<60 {
+                let kind: Kind = i % 2 == 0 ? .wall : .mushroom
+                let w: CGFloat, h: CGFloat
+                switch kind {
+                case .mushroom: (w, h) = (mushroomRadius * 2, mushroomRadius * 2)
+                case .wall: (w, h) = Bool.random(using: &random) ? (wallLength, wallThickness) : (wallThickness, wallLength)
+                }
+                guard room.width > w, room.height > h else { continue }
+                let o = GolfObstacle(kind: kind, frame: CGRect(x: .random(in: room.minX...(room.maxX - w), using: &random),
+                                                               y: .random(in: room.minY...(room.maxY - h), using: &random),
+                                                               width: w, height: h))
+                guard clear.allSatisfy({ o.contact($0.at, radius: $0.radius) == nil }),
+                      out.allSatisfy({ !$0.frame.insetBy(dx: -gap, dy: -gap).intersects(o.frame) }) else { continue }
+                out.append(o)
+                break
+            }
+        }
+        return out
     }
 }
 
@@ -155,9 +303,17 @@ enum GolfRulesTest {
         let club = GolfRules(strongClub: true)
 
         // The lawn is today's game, number for number; the strong club shoots longer on any course.
-        check(lawn.pullPower == 7 && lawn.maxSpeed == 1500 && lawn.friction == 0.55 && lawn.restitution == 0.8
+        check(lawn.maxSpeed == 1500 && lawn.friction == 0.55 && lawn.restitution == 0.8
               && lawn.stopSpeed == 12 && lawn.holeRadius == 14 && lawn.captureSpeed == nil && !lawn.pockets, "lawn numbers")
-        check(club.pullPower == 9 && club.maxSpeed == 2100 && GolfRules(field: .biliardo, strongClub: true).maxSpeed == 2100, "strong club")
+        check(club.maxSpeed == 2100 && GolfRules(field: .biliardo, strongClub: true).maxSpeed == 2100, "strong club")
+
+        // Soft shots: the speed grows with the square of the pull, full only at the end of it.
+        check(lawn.launchSpeed(pull: 240) == 1500 && lawn.launchSpeed(pull: 400) == 1500 && club.launchSpeed(pull: 240) == 2100
+              && lawn.launchSpeed(pull: 120) == 375 && lawn.launchSpeed(pull: 216) < 1500 * 0.82 && lawn.launchSpeed(pull: 8) == 45,
+              "soft shots: \(lawn.launchSpeed(pull: 120)), \(lawn.launchSpeed(pull: 216))")
+        // A ball rolling slowly can be caught, a fast one cannot.
+        check(GolfRules.catchable(speed: 60, shot: 1500) && !GolfRules.catchable(speed: 200, shot: 1500)
+              && GolfRules.catchable(speed: 15, shot: 100) && !GolfRules.catchable(speed: 30, shot: 100), "catching a rolling ball")
 
         // The same shot rolls farther on the ice than on the lawn, and stops later.
         func roll(_ rules: GolfRules) -> (distance: CGFloat, steps: Int) {
@@ -194,6 +350,104 @@ enum GolfRulesTest {
         check(GolfRules.pick(open: [.prato, .ghiaccio], chosen: nil) == .ghiaccio
               && GolfRules.pick(open: [.prato, .ghiaccio], chosen: "prato") == .prato
               && GolfRules.pick(open: [.prato], chosen: "biliardo") == .prato, "course picked")
+
+        // A hard shot from the hole is not a hole in one: the ball has to leave it first.
+        for (rules, speed, dt) in [(club, CGFloat(2100), CGFloat(1.0 / 60)), (lawn, 1500, 0.05)] {
+            var shot = GolfBall(position: CGPoint(x: 100, y: 100), velocity: CGVector(dx: speed, dy: 0))
+            check(Golf.advance(&shot, dt: dt, size: CGSize(width: 360, height: 200), holes: [CGPoint(x: 100, y: 100)], rules: rules) == nil
+                  && shot.leftHole, "no hole in one off a hard shot from the hole (\(speed))")
+        }
+
+        // The combo: holes in one in a row at the end, and the longest run.
+        var stats = GolfStats()
+        for shots in [1, 1, 1, 2, 1, 1] { _ = stats.finish(start: 0, end: 5, shots: shots, sunk: true, cushions: 1, totalCushions: 1, nearMisses: 0) }
+        let last = stats.finish(start: 0, end: 5, shots: 1, sunk: true, cushions: 1, totalCushions: 1, nearMisses: 0)
+        check(stats.combo == 3 && stats.bestCombo == 3 && last.combo == 3, "combo: \(stats.combo), best \(stats.bestCombo)")
+        _ = stats.finish(start: 0, end: 5, shots: 1, sunk: false, cushions: 0, totalCushions: 0, nearMisses: 0)
+        check(stats.combo == 0 && stats.bestCombo == 3, "combo broken by a lost game")
+
+        // The obstacles: one at 5 holes in one in a row, one more at each, at most 4.
+        check([0, 4, 5, 6, 7, 8, 12].map(GolfObstacle.count) == [0, 0, 1, 2, 3, 4, 4], "obstacles by combo")
+
+        // Thrown at a wall or a mushroom at full speed in a slow frame, the ball bounces back off it
+        // (it does not go through) and that is a cushion.
+        let wall = GolfObstacle(kind: .wall, frame: CGRect(x: 200, y: 60, width: 8, height: 60))
+        let mushroom = GolfObstacle(kind: .mushroom, frame: CGRect(x: 190, y: 80, width: 20, height: 20))
+        for o in [wall, mushroom] {
+            var rules = club
+            rules.obstacles = [o]
+            var ball = GolfBall(position: CGPoint(x: 120, y: 90), velocity: CGVector(dx: 2100, dy: 0), leftHole: true)
+            _ = Golf.advance(&ball, dt: 0.05, size: CGSize(width: 400, height: 200), holes: [], rules: rules)
+            check(ball.velocity.dx < 0 && ball.position.x < 194 && ball.cushions == 1, "bounce off a \(o.kind): \(ball)")
+        }
+        // Off the side of a mushroom it goes off sideways, and a wall's corner deflects it too.
+        var glance = GolfBall(position: CGPoint(x: 150, y: 84), velocity: CGVector(dx: 600, dy: 0), leftHole: true)
+        var withOne = lawn
+        withOne.obstacles = [mushroom]
+        for _ in 0..<10 { _ = Golf.advance(&glance, dt: 1.0 / 60, size: CGSize(width: 400, height: 200), holes: [], rules: withOne) }
+        check(glance.velocity.dy < 0 && glance.cushions == 1, "glancing off a mushroom: \(glance)")
+        var corner = GolfBall(position: CGPoint(x: 150, y: 57), velocity: CGVector(dx: 600, dy: 0), leftHole: true)
+        withOne.obstacles = [wall]
+        for _ in 0..<10 { _ = Golf.advance(&corner, dt: 1.0 / 60, size: CGSize(width: 400, height: 200), holes: [], rules: withOne) }
+        check(corner.velocity.dy < 0 && corner.cushions == 1, "off a wall's corner: \(corner)")
+
+        // Placed at random (the same every run here): walls and mushrooms in turn, inside the list
+        // with room for the ball, apart, and away from the hole; on the billiards from the pockets.
+        var random = GolfSeeded(state: 7)
+        let size = CGSize(width: 360, height: 200), hole = CGPoint(x: 60, y: 100)
+        let placed = GolfObstacle.place(4, in: size, clear: [(at: hole, radius: 44)], using: &random)
+        check(placed.map(\.kind) == [.wall, .mushroom, .wall, .mushroom], "obstacles placed: \(placed.count)")
+        check(placed.allSatisfy { $0.contact(hole, radius: 44) == nil && CGRect(origin: .zero, size: size).insetBy(dx: 20, dy: 20).contains($0.frame) },
+              "obstacles away from the hole and the edges")
+        check(placed.indices.allSatisfy { i in placed.indices.allSatisfy { j in i == j || !placed[i].frame.insetBy(dx: -20, dy: -20).intersects(placed[j].frame) } },
+              "obstacles apart")
+        check(GolfObstacle.place(4, in: CGSize(width: 90, height: 40), clear: [], using: &random).isEmpty, "a tiny list: no obstacles")
+        let table = pool.withObstacles(4, size: size, hole: hole)
+        check(!table.obstacles.isEmpty && table.obstacles.allSatisfy { o in pockets.allSatisfy { o.contact($0, radius: 24) == nil } },
+              "obstacles away from the pockets")
+        check(lawn.withObstacles(GolfObstacle.count(combo: 4), size: size, hole: hole).obstacles.isEmpty, "no obstacles under 5")
+
+        // The round of the day: 18 holes of 0 to 5 cushions, the same all day, another the next day;
+        // from hole 6 one obstacle, one more every 3 holes, at most 4, and the ball starts at random.
+        let day = Date(timeIntervalSince1970: 1_793_000_000)
+        let round = GolfRound.of(day), again = GolfRound.of(day.addingTimeInterval(60)), next = GolfRound.of(day.addingTimeInterval(86400))
+        check(round.needs.count == 18 && round.needs.allSatisfy { (0...5).contains($0) } && Set(round.needs).count >= 3, "round: \(round.needs)")
+        check(round == again && next.needs != round.needs && next.day != round.day, "a new round every day")
+        check([1, 5, 6, 8, 9, 12, 15, 18].map(GolfRound.obstacles) == [0, 0, 1, 1, 2, 3, 4, 4]
+              && !GolfRound.ballAtRandom(hole: 5) && GolfRound.ballAtRandom(hole: 6), "round: from hole 6")
+
+        // A hole drops only off at least the cushions it asks for; on the billiards at least one.
+        var asks = GolfRules()
+        asks.holeCushions = 3
+        var two = GolfBall(position: CGPoint(x: 20, y: 50), velocity: CGVector(dx: 400, dy: 0), leftHole: true, cushions: 2)
+        var three = GolfBall(position: CGPoint(x: 20, y: 50), velocity: CGVector(dx: 400, dy: 0), leftHole: true, cushions: 3)
+        check(Golf.advance(&two, dt: 0.1, size: CGSize(width: 3000, height: 100), holes: [CGPoint(x: 40, y: 51)], rules: asks) == nil
+              && Golf.advance(&three, dt: 0.1, size: CGSize(width: 3000, height: 100), holes: [CGPoint(x: 40, y: 51)], rules: asks) != nil,
+              "a hole off its cushions")
+        check(asks.cushionsNeeded == 3 && GolfRules(field: .biliardo).cushionsNeeded == 1, "cushions needed")
+
+        // The card: hole after hole, a "–" for a ball left alone, then free play until tomorrow.
+        var played = GolfStats()
+        check(played.round(day).nextHole == 1 && played.round(day).needs == round.needs, "a round not started")
+        for i in 0..<18 { _ = played.record(round, shots: i == 6 ? 0 : 2, cushions: round.needs[i]) }
+        let card = played.round(day)
+        check(card.done && card.holesMade == 17 && card.overPar == -17 && card.shots[6] == 0, "a round played: \(card.shots)")
+        check(played.record(round, shots: 1, cushions: 0).shots.count == 18 && played.rounds.count == 1, "no hole 19")
+        check(played.round(day.addingTimeInterval(86400)).nextHole == 1, "a new round the next day")
+
+        // From hole 6 the ball starts somewhere at random: inside, away from the hole and the obstacles.
+        for _ in 0..<20 {
+            let start = placedRules(placed).ballStart(size: size, hole: hole, using: &random)
+            check(start.map { s in hypot(s.x - hole.x, s.y - hole.y) > 90 && placed.allSatisfy { $0.contact(s, radius: 18) == nil }
+                && CGRect(origin: .zero, size: size).insetBy(dx: 20, dy: 20).contains(s) } ?? false, "ball start: \(String(describing: start))")
+        }
+        check(lawn.ballStart(size: CGSize(width: 30, height: 30), hole: hole, using: &random) == nil, "no room for the ball")
         return out
+    }
+
+    private static func placedRules(_ obstacles: [GolfObstacle]) -> GolfRules {
+        var rules = GolfRules()
+        rules.obstacles = obstacles
+        return rules
     }
 }

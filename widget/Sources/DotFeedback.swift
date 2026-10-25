@@ -21,11 +21,14 @@ struct CountPop {
 
 /// The green dot and "in corso", the easter egg's button.
 struct RunningDot: View {
+    /// Every click ever: it always grows, so it triggers the jolt and the number's pop.
     let dotClicks: Int
     let onDot: ((Double) -> Void)?
     let golf: GolfGame?
     /// The other way to the mini golf: drag the dot while holding ⌘, M and G.
     var onUnlock: (() -> Void)? = nil
+    /// The clicks of this run (TaskStore.dotRun): the number shown, the jolt's strength.
+    var run: Int? = nil
     @State private var pressedAt: Date?
     /// While the mini golf is locked the dot follows the pointer when dragged.
     @State private var drag: CGSize = .zero
@@ -49,10 +52,11 @@ struct RunningDot: View {
     }
 
     private var dot: some View {
-        let amp = 1.2 + Double(min(dotClicks, 101)) / 22  // the jolt grows towards the 101st click
+        let shown = run ?? dotClicks
+        let amp = 1.2 + Double(min(shown, 101)) / 22  // the jolt grows towards the 101st click of the run
         return Image(systemName: "circle.fill")
             .imageScale(.small)
-            .symbolEffect(.pulse, options: .repeating.speed(min(6, 1 + Double(dotClicks) / 3)), isActive: dotClicks > 0)
+            .symbolEffect(.pulse, options: .repeating.speed(min(6, 1 + Double(shown) / 3)), isActive: dotClicks > 0)
             .scaleEffect(pressedAt == nil ? 1 : 0.65)
             .animation(.spring(duration: 0.14), value: pressedAt == nil)
             .keyframeAnimator(initialValue: Jolt(), trigger: dotClicks) { content, v in
@@ -91,7 +95,7 @@ struct RunningDot: View {
 
     /// The click's number, popping above the dot and fading.
     private var counter: some View {
-        Text("\(dotClicks)")
+        Text("\(run ?? dotClicks)")
             .font(.timer(10, .heavy))
             .foregroundStyle(Color.green)
             .fixedSize()

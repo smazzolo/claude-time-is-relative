@@ -197,10 +197,11 @@ final class PhoneServer: ObservableObject {
     /// The widget's three styles are won with the estimates (Gems.swift, WidgetTheme): which ones
     /// are, and how to win the others. The index is read again only when it changes.
     private func styles() -> PhoneStyles {
-        let stats = GemStats.current(store.indexURL)
-        return PhoneStyles(themes: WidgetTheme.allCases.filter { $0.isUnlocked(stats) }.map(\.rawValue),
-                                 hints: Dictionary(uniqueKeysWithValues: WidgetTheme.allCases.filter { !$0.isUnlocked(stats) }
-                                     .map { ($0.rawValue, $0.how()) }))
+        let mood = GameMood.current
+        let won = WidgetTheme.won(gems: GemStats.current(store.indexURL), mine: MineStats.current(store.indexURL))
+        return PhoneStyles(themes: won.map(\.rawValue),
+                                 hints: Dictionary(uniqueKeysWithValues: WidgetTheme.allCases.filter { !won.contains($0) }
+                                     .map { ($0.rawValue, $0.how(mood)) }))
     }
 
     /// The menu bar's numbers (waiting, running, finished in the last hour) and the panel's

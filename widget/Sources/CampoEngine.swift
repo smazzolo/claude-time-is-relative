@@ -98,10 +98,10 @@ struct ClaudeScore: Equatable {
         }
     }
 
-    /// The app's one rule (outcomeOf): past the range Claude was short, under it long.
+    /// The app's one rule (outcomeOf) with the hook's 10 second floor: past the range Claude was short, under it long.
     static func mark(real: Double, _ line: HookOffer.Line) -> Mark {
         let range = line.low.flatMap { low in line.high.map { (low, $0) } }
-        switch outcomeOf(real: real, estimate: line.est, range: range) {
+        switch outcomeOf(real: real, estimate: line.est, range: range, floor: 10) {   // as task_eta.py scores it
         case .exact: return .hit
         case .onTime: return .inside
         case .slower: return .short

@@ -264,11 +264,22 @@ final class TaskStore: ObservableObject {
     }
     /// The short panel blinks when a task finishes or starts waiting for you.
     @Published private(set) var flash: Flash?
-    /// The easter egg of the dot next to "in corso": clicks so far, and the dots flying.
-    /// Kept across restarts: getting to 101 can take more than one sitting.
+    /// The easter egg of the dot next to "in corso": every click ever, kept across restarts (101 in
+    /// all open the mini golf, more than one sitting is fine).
     @Published private(set) var dotClicks: Int {
         didSet { if !demo { UserDefaults.standard.set(dotClicks, forKey: "dotClicks") } }
     }
+    /// The clicks of this run, never stopping more than `runGap`: the surprises at 8, 69 and 101
+    /// count these, so they come back every run (Nick: "ogni volta deve ripartire"). Not saved.
+    @Published private(set) var dotRun = 0
+    /// Clicks since the app started. Not saved.
+    @Published private(set) var dotSession = 0
+    /// The longest run ever.
+    @Published private(set) var dotBestRun: Int {
+        didSet { if !demo { UserDefaults.standard.set(dotBestRun, forKey: "dotBestRun") } }
+    }
+    private var lastDotTap = 0.0
+    static let runGap = 1.5
     /// Mini golf on the dot, unlocked for good at its 101st click (see Golf.swift).
     @Published var golfUnlocked: Bool {
         didSet { if !demo { UserDefaults.standard.set(golfUnlocked, forKey: "golfUnlocked") } }
@@ -328,6 +339,7 @@ final class TaskStore: ObservableObject {
         self.hidePrompts = UserDefaults.standard.bool(forKey: "hidePrompts")
         self.compact = UserDefaults.standard.bool(forKey: "panelCompact")
         self.dotClicks = UserDefaults.standard.integer(forKey: "dotClicks")
+        self.dotBestRun = UserDefaults.standard.integer(forKey: "dotBestRun")
         self.golfUnlocked = UserDefaults.standard.bool(forKey: "golfUnlocked")
             || DashDebug.golf
         let cutoff = Date().timeIntervalSince1970 - 24 * 3600
@@ -343,6 +355,7 @@ final class TaskStore: ObservableObject {
         self.hidePrompts = false
         self.compact = false
         self.dotClicks = 0
+        self.dotBestRun = 0
         self.golfUnlocked = false
         self.dismissed = []
         self.items = demoItems
@@ -561,18 +574,26 @@ final class TaskStore: ObservableObject {
         }
     }
 
-    /// A click on the dot (held: how long it was pressed): a jolt and a sound every time; one dot
-    /// flies off at the 8th, 69 at the 69th, and from the 101st on (once) 101 of them and the mini
-    /// golf, for good.
+    /// A click on the dot (held: how long it was pressed): a jolt and a sound every time, rising with
+    /// the run. In a run one dot flies off at the 8th click, 69 at the 69th, 101 and the cheer at the
+    /// 101st, every run again. The 101st click in all (or of a run) opens the mini golf for good.
     func tapDot(held: Double = 0) {
-        dotClicks = min(dotClicks + 1, 9999)
-        DotSound.shared.click(count: dotClicks, held: held)
+        let now = Date().timeIntervalSince1970
+        dotRun = now - lastDotTap <= TaskStore.runGap ? dotRun + 1 : 1
+        lastDotTap = now
+        dotClicks = min(dotClicks + 1, 999_999)
+        dotSession += 1
+        if dotRun > dotBestRun { dotBestRun = dotRun }
+        DotSound.shared.click(count: dotRun, held: held)
         var count: Int?
-        if dotClicks == 8 { count = 1 }
-        if dotClicks == 69 { count = 69 }
-        if dotClicks >= TaskStore.golfClicks && !golfUnlocked {
+        if dotRun == 8 { count = 1 }
+        if dotRun == 69 { count = 69 }
+        if !golfUnlocked && dotClicks >= TaskStore.golfClicks {
             unlockGolf(by: "clic")
             return
+        } else if dotRun == TaskStore.golfClicks {
+            JohnCena.cheer(level: 1)
+            count = 101
         } else if count != nil {
             NSSound(named: count == 69 ? "Hero" : "Pop")?.play()
         }
@@ -630,8 +651,12 @@ final class TaskStore: ObservableObject {
             if state == .done, let since = pendingCelebration[key], now - since >= 1.5,
                let result = item.outcome(at: now) {
                 pendingCelebration[key] = nil
-                celebrations[key] = Celebration(outcome: result.outcome, start: Date().timeIntervalSince1970,
-                                                delta: result.delta, estimate: item.estimate ?? 0)
+                var outcome = result.outcome
+                if GameMood.current == .miniera, let est = item.estimate, est > 0 {
+                    outcome = Ore(real: est + result.delta, estimate: est, range: item.range).celebration(slow: result.delta > 0)
+                }
+                celebrations[key] = Celebration(outcome: outcome, start: Date().timeIntervalSince1970,
+                                                delta: result.delta, estimate: item.estimate ?? 0, range: item.range)
                 if showAutomated || !item.automated { blink(waiting: false) }
             }
         }

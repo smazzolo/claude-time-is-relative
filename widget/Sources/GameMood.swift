@@ -1,16 +1,22 @@
 import SwiftUI
 
-// The game's mood: how the same results are named and drawn. The rules never change, only the
-// words and the marks. Minigolf (the default) is one world with the map: hole in one, birdie, par,
-// bogey, written as on a golf score card. Gemme keeps the diamonds, sapphires, emeralds and pebbles.
-// One case per mood: a new one is a new case with its names, marks and words. Picked in Settings >
-// Gioco or on the card, kept in UserDefaults; whatever shows a result reads it when it draws.
+// The game's mood: how the results are named and drawn. Miniera (the default since v2.8, Nick: "in
+// stile Minecraft") is the mine of Miniera.swift: ten finds, blocks of diamond and beacons, no points; for the
+// map and the course's words it keeps the old gems' names. Minigolf, the extra, is one world with
+// the map: hole in one, birdie, par, bogey, written as on a golf score card, with points and rounds
+// of 18. A stored "gemme" (the old third mood) reads as Miniera. Picked in Settings > Gioco, kept in
+// UserDefaults; whatever shows a result reads it when it draws.
 
 enum GameMood: String, CaseIterable, Identifiable {
-    case minigolf, gemme
+    case miniera, minigolf
 
     static let key = "gameMood"
-    static let fallback = GameMood.minigolf
+    static let fallback = GameMood.miniera
+
+    /// Once at launch: the old "gemme" is the mine now, so the picker shows it picked.
+    static func migrate(_ defaults: UserDefaults = .standard) {
+        if defaults.string(forKey: key) == "gemme" { defaults.set(GameMood.miniera.rawValue, forKey: key) }
+    }
 
     /// The mood picked, read from UserDefaults (cheap: a string): for code that is not a view.
     static var current: GameMood { GameMood(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? fallback }
@@ -19,34 +25,36 @@ enum GameMood: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .miniera: return "Miniera"
         case .minigolf: return "Minigolf"
-        case .gemme: return "Gemme"
         }
     }
 
     /// What it looks like, for the setting.
     var about: String {
         switch self {
-        case .minigolf: return "Hole in one, birdie, par e bogey, segnati come su uno scorecard da golf: lo stesso mondo della mappa."
-        case .gemme: return "Diamanti, zaffiri, smeraldi e sassi: le gemme delle stime."
+        case .miniera: return "In stile Minecraft: ogni stima è un colpo di piccone, dal diamante alla carne marcia, e con 9 diamanti fai un blocco."
+        case .minigolf: return "Extra: hole in one, birdie, par e bogey su uno scorecard da golf, con i punti e i giri da 18."
         }
     }
 
     /// The card in the dashboard.
     var cardTitle: String {
         switch self {
+        case .miniera: return "La miniera"
         case .minigolf: return "Lo scorecard"
-        case .gemme: return "Gemme delle stime"
         }
     }
 
-    var cardSubtitle: String { "Ogni task è una buca, la stima di Claude è il par" }
+    var cardSubtitle: String {
+        self == .miniera ? "Ogni stima centrata è un diamante, 9 fanno un blocco" : "Ogni task è una buca, la stima di Claude è il par"
+    }
 
     /// A result's name: «Birdie» or «Zaffiro».
     func name(_ gem: Gem) -> String {
         switch self {
         case .minigolf: return gem.hole
-        case .gemme: return gem.name
+        case .miniera: return gem.name
         }
     }
 
@@ -54,7 +62,7 @@ enum GameMood: String, CaseIterable, Identifiable {
     func detail(_ gem: Gem) -> String {
         switch self {
         case .minigolf: return gem.rule
-        case .gemme: return "\(gem.hole.lowercased()), \(gem.rule)"
+        case .miniera: return "\(gem.hole.lowercased()), \(gem.rule)"
         }
     }
 
@@ -80,14 +88,14 @@ enum GameMood: String, CaseIterable, Identifiable {
     var perDayTitle: String {
         switch self {
         case .minigolf: return "BUCHE PER GIORNO, ULTIME 2 SETTIMANE"
-        case .gemme: return "GEMME PER GIORNO, ULTIME 2 SETTIMANE"
+        case .miniera: return "GEMME PER GIORNO, ULTIME 2 SETTIMANE"
         }
     }
 
     /// The colours of the results in the charts: the course's greens and the flag, or the gems' cut.
     func color(_ gem: Gem, _ s: CampoStyle) -> Color {
         switch self {
-        case .gemme: return gem.tones[1]
+        case .miniera: return gem.tones[1]
         case .minigolf:
             switch gem {
             case .diamond: return s.done
@@ -107,7 +115,7 @@ struct ResultMark: View {
 
     var body: some View {
         switch mood {
-        case .gemme: GemView(gem: gem, size: size)
+        case .miniera: GemView(gem: gem, size: size)
         case .minigolf: ScoreMarkView(gem: gem, size: size)
         }
     }
@@ -172,12 +180,12 @@ enum GameMoodTest {
     static func failures() -> [String] {
         var out: [String] = []
         func check(_ ok: Bool, _ what: String) { if !ok { out.append(what) } }
-        check(GameMood.minigolf.name(.diamond) == "Hole in one" && GameMood.gemme.name(.diamond) == "Diamante", "mood names")
+        check(GameMood.minigolf.name(.diamond) == "Hole in one" && GameMood.miniera.name(.diamond) == "Diamante", "mood names")
         check(GameMood.minigolf.goods(1) == "1 buca buona" && GameMood.minigolf.goods(3) == "3 buche buone", "mood minigolf goods")
-        check(GameMood.gemme.goods(1) == "1 gemma" && GameMood.gemme.bads(2) == "2 sassi", "mood gemme words")
+        check(GameMood.miniera.goods(1) == "1 gemma" && GameMood.miniera.bads(2) == "2 sassi", "mood miniera words")
         check(GameMood.minigolf.parLine == "hole in one −2, birdie −1, par 0, bogey +1", "mood par line")
-        check(GameMood.gemme.parLine == "diamante −2, zaffiro −1, smeraldo 0, sasso +1", "mood gemme par line")
-        check(GameMood(rawValue: "nessuno") == nil && GameMood.fallback == .minigolf, "mood fallback")
+        check(GameMood.miniera.parLine == "diamante −2, zaffiro −1, smeraldo 0, sasso +1", "mood gemme par line")
+        check(GameMood(rawValue: "gemme") == nil && GameMood.fallback == .miniera, "mood fallback: the old gemme reads as miniera")
         return out
     }
 }

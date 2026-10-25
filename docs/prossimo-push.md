@@ -2,7 +2,7 @@
 
 Lista viva di tutto quello che entra nel prossimo push, aggiornata man mano.
 
-**Dove siamo:** branch `starcks`, v2.7 committata col tag `yako-v2.7` (24 ottobre, sera). Sul repo privato `yako` (github.com/smazzolo/task-eta-yako) c'è solo fino alla v2.5: v2.6 e v2.7 sono ancora da caricare, solo con l'ok di Nick.
+**Dove siamo:** branch `starcks`, v2.7 committata col tag `yako-v2.7` (24 ottobre, sera). Sul repo privato `yako` (github.com/smazzolo/task-eta-yako) ci sono v2.6, v2.7, la pulizia e i documenti dopo (`yako/starcks` a `5d0e0ef`, 25/10). La v2.8 (la miniera) non è ancora committata.
 
 **Regola:** il push va solo su `yako`, mai su `origin`, che è il repo originale di Dino.
 
@@ -14,18 +14,18 @@ Chi riprende da qui trova tutto in questo file e nella memoria `task-eta-widget-
 - **Chi aspetta cosa:**
   - Nick deve ancora provare a mano le cose della colonna "Da provare a mano" e della sezione del gioco: quello che non va si sistema in un commit dopo la v2.7.
   - Pulizia profonda fatta (sezioni A, B, C, E di `docs/pulizia.md`, non la D) in un commit a parte dopo la v2.7, installata. Cosa è stato tolto e cosa saltato: in cima a `docs/pulizia.md`.
-  - Il push su `yako` (branch `starcks`, tag `yako-v2.6` e `yako-v2.7`) aspetta l'ok di Nick.
+  - Il push di v2.6 e v2.7 è fatto (25/10, con l'ok di Nick). Il prossimo push porterà la v2.8, sempre solo con il suo ok.
 - **Decisioni aperte di Nick:**
   1. Live Activity come DAZN (blocco schermo e Dynamic Island mentre un prompt è live): serve un'app iPhone vera, Xcode e l'Apple Developer Program a 99 € l'anno. Proposta: una sessione dedicata. In alternativa, subito e gratis: una notifica a fine prompt (iMessage a se stesso o ntfy).
   2. Routine del gioco: aggiungere il "giro del campo" al task del lunedì `tasketa-analisi-settimana` (aggiorna la mappa e una riga sul gioco nell'analisi) invece di una routine nuova.
   3. Le tre scelte del gioco nella sezione "Dopo la v2.7" (regole degli stili, punteggio di Claude nella mappa, mazza forte).
-- **Come si è chiusa la v2.7:** compilazione unica con `widget/build.sh`, `--selftest`, 155 test, `YAKO.md` aggiornato, commit con i percorsi espliciti e tag `yako-v2.7`, pulizia avvisata. Resta il push, solo con l'ok di Nick.
+- **Come si è chiusa la v2.7:** compilazione unica con `widget/build.sh`, `--selftest`, 155 test, `YAKO.md` aggiornato, commit con i percorsi espliciti e tag `yako-v2.7`, pulizia avvisata. Il push è fatto (25/10).
 - **Attenzioni:**
   - per copiare negli appunti serve `LANG=en_US.UTF-8` prima di `pbcopy`;
   - due compilazioni insieme in `widget/build/` si scontrano: se c'è un'altra sessione, compilare in una cartella della scratchpad;
   - l'immagine di prova della dashboard legge le preferenze vere solo se il programma sta dentro un `.app` con l'`Info.plist` dell'app.
 
-## Già committato in v2.6, da caricare
+## Nella v2.6 (caricata)
 
 - Widget iPhone:
   - niente copia e incolla, perché l'app tiene lo script in iCloud;
@@ -37,7 +37,7 @@ Chi riprende da qui trova tutto in questo file e nella memoria `task-eta-widget-
 - Clic restando sopra con il puntatore (`Hover.swift`), ⌘R e ⌘1-3 nella dashboard; la riga del minigolf si accende solo passandoci sopra.
 - Progetto del gioco: `docs/gioco-progressione.md`.
 
-## Nella v2.7 (committata, da caricare)
+## Nella v2.7 (caricata)
 
 | Cosa | File | Chi | Verificato | Da provare a mano (Nick) |
 |---|---|---|---|---|
@@ -58,6 +58,33 @@ Chi riprende da qui trova tutto in questo file e nella memoria `task-eta-widget-
 | Stili del widget iPhone spiegati e con un pulsante (Nick: «spiega bene sti 3 e se si può mettere un bottone che li applica»). Nel chip «Stili iPhone»: anteprima di ognuno (Automatico chiaro/scuro, Fairway prato verde con «in corso» giallo, Golf di notte blu notte, Trofeo oro con testo marrone), una riga su com'è, «Usa sull'iPhone» per quelli vinti, il lucchetto con come vincerli per gli altri. La scelta va in `phoneTheme`, il server la manda in `/status` come `theme` (solo se vinto, se no `auto`), lo script la usa quando il Parameter è vuoto; il Parameter vince ancora. Il widget cambia da solo al prossimo aggiornamento | `Gems.swift` (PhoneTheme, PhoneThemeTiles, anteprime), `PhoneServer.swift` (`theme`), `widget/iphone/TaskETA.js` (applyTheme, testo della finestra) | sessione gioco | 48 prove nel banco di prova (6 misure, online e offline, con e senza `theme`, `auto`, il Parameter che vince); `/status` risponde `theme: auto`; script in iCloud riscritto alle 19:15 | cliccare «Usa sull'iPhone» su Fairway o Golf di notte e aspettare il prossimo aggiornamento del widget (Parameter vuoto); tornare ad Automatico |
 
 Fuori dal repo, da non committare qui: le skill `tasketa-gioco` e `yako-touch` in `~/.claude/skills`, e il task programmato `tasketa-analisi-settimana`. La skill `yako-touch` ora mette, dove c'è un easter egg, "Per gli easter egg scrivi su Telegram a @yakonft". I suoi pacchetti per claude.ai vanno caricati a mano: `~/.claude/skills/_pacchetti-claude-ai/yako-touch.skill`.
+
+## La v2.8 (25/10 notte)
+
+Nick, prima di dormire: «manda un agente che fa il resto e controlla tutto … fai fare test e controllo … fai un branch e fai gli upgrade e le idee che ti vengono insieme ai sub agenti». Quindi:
+- la v2.8 si chiude sul branch `starcks` con il tag `yako-v2.8`, dopo la revisione di un agente senior e le prove di un agente tester;
+- le idee della notte vanno sul branch `notte-2.8.1` (tag `yako-v2.8.1`), da guardare al mattino prima di unirle;
+- nessun push: è tutto in locale finché Nick non dice ok.
+
+Cosa c'è dentro, oltre alla tabella qui sotto:
+- miniera con 10 oggetti e diamante entro il 5%;
+- Faro di Surry acceso da una settimana all'80% di stime buone (con almeno 20 colpi), più fari possibili;
+- cifre in VT323;
+- schema in «A cosa serve»;
+- minigolf: ostacoli, giro del giorno, tiri leggeri, palla ripresa, menu della striscia (sessione «ostacoli», note in `side-session-notes/…/ostacoli-e-giro-del-giorno.md`);
+- card del minigolf nuova (sessione «card»);
+- pallino con le raffiche.
+
+### Il dettaglio (com'era prima del commit)
+
+| Cosa | File | Verificato | Da provare a mano (Nick) |
+|---|---|---|---|
+| La miniera in stile Minecraft, mood di partenza: 6 minerali, blocchi da 9 diamanti, ultimi 16 colpi, consiglio sulla direzione dell'errore, stili iPhone a 1, 5 e 10 blocchi. Minigolf resta extra, «Gemme» diventa Miniera | nuovi: `widget/Sources/Miniera.swift`, `widget/miniera/fonts/` (Pixelify Sans, OFL). Cambiati: `GameMood.swift`, `Gems.swift`, `DashboardGrid.swift`, `PhoneServer.swift`, `Campo.swift`, `build.sh`, `main.swift` | build del 25/10 01:16 installata, selftest ok (con `MineTest`), immagini della dashboard e dell'inventario | la card in Analytics, passare sui tre pulsanti; salvare le icone in `~/.claude/task-eta/minerali` e riaprire Analytics |
+| Il minerale a fine task: nella riga, nel box della barra dei menu, nella Touch Bar (solo nome); «N blocchi di diamante, k/9» nella barra piena | `Celebration.swift`, `StatusItem.swift`, `TouchBar.swift`, `TaskStore.swift` | immagini del pannello e della Touch Bar | finire un task e guardare riga, barra dei menu e Touch Bar |
+| Stima centrata = entro l'8%, senza il minimo di 10 secondi (il punteggio di Claude nell'hook lo tiene) | `Celebration.swift`, `CampoEngine.swift` | selftest | — |
+| Card del minigolf rifatta nello stile del campo | sessione «Card del minigolf nello stile del campo», `Dashboard.swift` o un file nuovo | in corso | — |
+
+Il test della privacy falliva per il percorso della tua home in `extras/scheduled/tasketa-analisi-settimana.md` (commit `c58c08b`, già su `yako`): corretto dalla sessione fork in `07327f2`, non ancora caricato. Su `yako` il percorso resta nella storia di `c58c08b`: il repo è privato.
 
 ## Dopo la v2.7
 
@@ -81,4 +108,4 @@ Fuori dal repo, da non committare qui: le skill `tasketa-gioco` e `yako-touch` i
 2. ~~`YAKO.md`: riga v2.7 e sezioni per area~~ (fatto).
 3. ~~Commit e tag `yako-v2.7`~~ (fatto).
 4. Nick prova le voci della colonna "Da provare a mano"; si sistema quello che non va, in commit dopo la v2.7.
-5. Push su `yako`: branch `starcks` e tag `yako-v2.6` e `yako-v2.7`, solo con l'ok di Nick. Mai su `origin`.
+5. ~~Push su `yako`: branch `starcks` e tag `yako-v2.6` e `yako-v2.7`~~ (fatto, 25/10). Mai su `origin`.

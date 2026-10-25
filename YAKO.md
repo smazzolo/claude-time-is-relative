@@ -6,6 +6,7 @@ La versione di task-eta usata da Starcks: branch `starcks`, partita dal commit `
 
 | Tag | Cosa porta |
 |---|---|
+| `yako-v2.8` | La miniera in stile Minecraft è il mood di partenza: dieci oggetti, cinque buoni dal diamante (stima entro il 5%) al carbone e cinque negativi dalla ragnatela alla carne marcia, blocchi da 9 diamanti al posto dei punti, ultimi 16 colpi e da che parte sbagliano le stime, il Faro di Surry acceso da una settimana all'80% di stime buone. Il minerale trovato compare a fine task nella riga, nella barra dei menu e nella Touch Bar. Minigolf resta come mood extra. Il minigolf: ostacoli, giro del giorno da 18 buche, tiri leggeri, palla ripresa mentre rallenta, striscia da spostare o nascondere, card nuova nello stile del campo. Il pallino: le sorprese tornano a ogni raffica |
 | `yako-v2.7` | Dashboard a widget da spostare e ridimensionare, prima i dati, esiti in parole semplici, statistiche inutili («Doomscrolling evitato»), sigle e loghi dei progetti. Il gioco a livelli: «Il campo» in Analytics, poteri, minigolf con mazza forte, ghiaccio e biliardo, e anche Claude gioca (una riga nell'hook). Mood del gioco a scelta (Minigolf o Gemme), card corta con i dettagli al passaggio. Widget iPhone solo con le sessioni in barre, stili applicati con un pulsante. Touch Bar che scorre oltre 4 sessioni. Clic al passaggio istantaneo |
 | `yako-v2.6` | Widget iPhone senza copia-incolla (lo script arriva da iCloud) e mai bloccato, col tempo prima di tutto nel blocco schermo, chiaro o scuro, e 3 stili da vincere. Analisi della settimana scritta da un agente esterno. TaskETA nella Touch Bar. Clic restando sopra con il puntatore. La riga del minigolf si accende solo passandoci sopra. Progetto del gioco a livelli in `docs/gioco-progressione.md` |
 | `yako-v2.5` | Gemme delle stime, sul Mac e sull'iPhone, con la spiegazione di a cosa servono. Il minigolf si sblocca in due soli modi: il 101° clic, o il pallino trascinato tenendo ⌘ M G |
@@ -160,6 +161,37 @@ Il progetto completo è in `docs/gioco-progressione.md`; la mappa anche come art
 - **Il minigolf cambia** (`GolfRules.swift`): mazza forte con la buca 4, Campo ghiacciato a 200 buche fatte (la pallina scivola), Biliardo a 888 (6 buche). Solo numeri letti a inizio partita. In fondo al minigolf c'è il campo scelto; un clic sceglie quello della partita dopo.
 - **Anche Claude gioca**: l'hook aggiunge al blocco `[task-eta]` una riga con il punteggio delle stime di Claude, misurato sulla forchetta dell'hook (circa 55 token, +4 ms). `task_eta.py score` lo mostra, `score off` e `score on` spengono e accendono la riga; anche `TASK_ETA_SCORE=off`.
 
+## La miniera (v2.8)
+
+Il mood di partenza del gioco, in stile Minecraft (`Miniera.swift`). Minigolf resta come extra in Impostazioni > Gioco; il vecchio mood «Gemme» diventa la miniera.
+
+- **Ogni task con la stima è un colpo di piccone.** Quello che trovi dice quanto era giusta la stima:
+
+  | Oggetto | Quando |
+  |---|---|
+  | Diamante | tempo esatto, entro il 5% |
+  | Smeraldo | entro il 25% |
+  | Lingotto d'oro | dentro la forchetta |
+  | Lingotto di ferro | fuori dalla forchetta, entro una volta e mezza |
+  | Carbone | entro il doppio: l'ultimo dei buoni |
+  | Ragnatela | sbagliata fino a 3 volte |
+  | Patata velenosa | fino a 5 volte |
+  | Polvere da sparo | fino a 7 volte |
+  | Occhio di ragno | fino a 10 volte |
+  | Carne marcia | oltre 10 volte |
+
+  Cinque buoni e cinque negativi, voluti da Nick. «Volte» vale nei due sensi: il doppio o la metà della stima.
+
+- **Il Faro di Surry** (il beacon di Minecraft), a destra nella card. Si accende con una settimana, da lunedì a domenica, con almeno l'80% di stime buone (dal diamante al carbone) e almeno 20 colpi: ogni settimana riuscita è un faro in più, e la card conta i fari accesi. La piramide, vista di lato con tre livelli da 3, 5 e 7 blocchi, è la settimana in corso: si riempie man mano che le stime buone vanno verso l'80%. Un cursore sceglie di che minerale è fatta (diamante, smeraldo, oro, ferro o carbone) e dice quanti blocchi ne hai. Nei dati della prima settimana: dal 57 al 67% al giorno, il tratto migliore 17 su 20, quindi l'80% è un obiettivo vero.
+- **Niente punti:** 9 diamanti fanno un blocco di diamante, come sul banco da lavoro, e il fine è fare blocchi. La card mostra il banco con i diamanti verso il prossimo blocco e i blocchi fatti.
+- **Ultimi 16 colpi** (16 come il lato di un chunk di Minecraft, non i 18 delle buche), con quelli di oggi col bordo giallo, e sotto da che parte sbagliano le stime: troppo corte (task più grossi di come sembravano: chiedi un pezzo alla volta) o troppo lunghe.
+- Dietro i pulsanti: «Inventario» (tutti i minerali di sempre, come pile con il numero), «A cosa serve», «Stili iPhone». Gli stili del widget si vincono con i blocchi: Prato al primo, Notte al quinto, Oro al decimo.
+- **A fine task** il minerale trovato compare nella festa della riga (con il tempo sulla stima), nel box della barra dei menu e, solo come nome, nella Touch Bar. Nella barra piena della Touch Bar, al posto del giro: «2 blocchi di diamante, 3/9».
+- **Il diamante senza minimo:** il diamante è il tempo esatto, entro il 5% (Nick). «Stima centrata» nelle feste e nella dashboard resta entro l'8%, ma senza più il minimo di 10 secondi, che sui task brevi regalava diamanti (24 su 44). Il punteggio di Claude nell'hook tiene il suo minimo di 10 secondi.
+- **Le icone sono quelle vere di Minecraft**, ma sono di Mojang: non stanno nel repo. Si salvano dalla wiki in `~/.claude/task-eta/minerali` con questi nomi: `diamante.png`, `smeraldo.png`, `oro.png`, `ferro.png`, `carbone.png`, `ragnatela.png`, `patata-velenosa.png`, `polvere-da-sparo.png`, `occhio-di-ragno.png`, `carne-marcia.png`, i blocchi `blocco-diamante.png`, `blocco-smeraldo.png`, `blocco-oro.png`, `blocco-ferro.png`, `blocco-carbone.png` e il faro `faro.png`. Nick le ha prese dalla wiki italiana di Minecraft (file .webp, convertiti in PNG). Finché manca un file, al suo posto c'è un quadrato colorato.
+- Il carattere è Pixelify Sans, con le cifre in VT323 perché il 5 di Pixelify sembra una S e il 2 una Z; tutti e due con licenza OFL, in `widget/miniera/fonts`. Quello di Minecraft non è libero. Le legature sono spente: la «fi» di Pixelify usciva come una «A».
+- In «A cosa serve» c'è lo schema del gioco (task → diamante → 9 diamanti → blocco → faro) e la scala dei dieci oggetti, con le parole chiave in grassetto.
+
 ## Easter egg: il pallino e il minigolf
 
 **Il pallino di "in corso"** (v2, rivisto in v2.3)
@@ -195,6 +227,17 @@ Il progetto completo è in `docs/gioco-progressione.md`; la mappa anche come art
 | 3+ | tre ondate di fuochi, coriandoli, 101 pallini, "🔥 3 SPONDE! 🔥" che trema | fanfara grande con accordo finale, tre "Oh yeah!" e la risata di Jester |
 
 La fanfara è un arpeggio generico creato dall'app. L'audio vero di John Cena non è incluso perché è protetto da copyright, ma puoi mettere un tuo `john-cena.mp3` (o `.m4a`, `.wav`, `.aiff`, `.caf`) in `~/.claude/task-eta/sounds`: si sente al posto delle voci, due volte con 3 sponde. Nelle impostazioni ci sono "Cartella dei suoni" e "Prova l'esultanza".
+
+## Minigolf e pallino (v2.8)
+
+- **Il pallino:** ogni clic conta nel totale (che apre il minigolf a 101, una volta per sempre), nella sessione (da quando hai aperto TaskETA) e nella raffica, cioè i clic senza fermarti più di 1,5 secondi. Le sorprese a 8, 69 e 101 contano la raffica, quindi tornano ogni volta. Il numero sopra il pallino e il suono seguono la raffica. Nella card del minigolf, sotto «Record», ci sono i tre numeri e la raffica record.
+- **Ostacoli** (muretti di legno e funghi a pois): da 5 hole in one di fila (la combo) ne compare uno, poi uno in più a ogni ace, fino a 4. Un rimbalzo vale come una sponda.
+- **Il giro del giorno:** 18 buche, ognuna chiede da 0 a 5 sponde, uguali per tutto il giorno; dalla buca 6 ci sono gli ostacoli e la palla parte da un punto a caso. Dopo 4 tiri a vuoto compare «gioca classico».
+- **Tiri leggeri:** la forza cresce col quadrato del trascinamento, la piena arriva a 240 punti.
+- **Palla ripresa mentre rallenta:** sotto un quinto della velocità del tiro (e sotto 80 punti al secondo) premerla fa partire un tiro nuovo da lì.
+- **La striscia** in fondo al pannello ha un menu ⋯: sposta in alto o in basso, nascondi.
+- **Ace finte corrette:** con un tiro forte la palla attraversava la buca al primo passo e valeva hole in one.
+- **La card del minigolf** in Analytics è rifatta nello stile del campo, più corta, con i dettagli dietro i chip.
 
 ## Prestazioni
 
@@ -244,6 +287,9 @@ Per installarla, chiudi la TaskETA in esecuzione, copia `widget/build/TaskETA.ap
 - `TASKETA_DEBUG_GOLF=1`: minigolf sbloccato senza salvarlo, e partite di esempio nella dashboard.
 - `TASKETA_DEBUG_GEMS=1`: una giornata di gemme di esempio nella dashboard.
 - `TASKETA_DEBUG_FIELD=ghiaccio` (o `biliardo`): il minigolf su quel campo, senza averlo vinto.
+- `TASKETA_DEBUG_COMBO=N`: il gioco libero come con N hole in one di fila (gli ostacoli da 5).
+- `TASKETA_DEBUG_HOLE=N`: ogni partita è la buca N del giro del giorno, senza scriverla.
+- `TASKETA_DEBUG_DASH=inventory`, `guide`, `styles` o `faro-oro`: la card della miniera con quel pannello aperto, o il faro su quel minerale.
 - `TASKETA_DEBUG_DIR=cartella`: scrive lo stato e le catture lì, 4 volte al secondo.
 
 ## Fuori dal repo

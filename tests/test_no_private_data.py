@@ -41,8 +41,10 @@ class NoPrivateData(unittest.TestCase):
                 continue
             with open(os.path.join(REPO, rel), encoding="utf-8", errors="replace") as fh:
                 text = fh.read()
+            # A font's licence ships word for word, its authors' addresses included (SIL OFL).
+            licence = "/fonts/" in rel and os.path.basename(rel).startswith("OFL")
             for email in EMAIL.findall(text):
-                if not ALLOWED_EMAIL.search(email):
+                if not ALLOWED_EMAIL.search(email) and not licence:
                     problems.append("%s: email %s" % (rel, email))
             problems += ["%s: home path %s" % (rel, m.group(0)) for m in HOME_PATH.finditer(text)]
             problems += ["%s: encoded home path %s" % (rel, m.group(0)) for m in ENCODED_HOME.finditer(text)]

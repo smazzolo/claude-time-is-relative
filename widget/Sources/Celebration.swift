@@ -2,7 +2,7 @@ import SwiftUI
 
 /// How a finished task went against its estimate.
 enum Outcome: CaseIterable {
-    case exact    // within 8% (or 10 seconds) of the estimate
+    case exact    // within 8% of the estimate
     case faster   // under the likely range
     case onTime   // within the likely range
     case slower   // past the likely range
@@ -38,9 +38,10 @@ enum Outcome: CaseIterable {
 }
 
 /// How a real time went against an estimate and its likely range (seconds): the one rule for the
-/// celebrations and the dashboard.
-func outcomeOf(real: Double, estimate est: Double, range: (low: Double, high: Double)?) -> Outcome {
-    if abs(real - est) <= max(10, est * 0.08) { return .exact }
+/// celebrations and the dashboard. Within 8% is hit, with no floor since v2.8 (on a 24 second
+/// estimate 10 seconds were 40%); Claude's score passes the hook's floor of 10 seconds.
+func outcomeOf(real: Double, estimate est: Double, range: (low: Double, high: Double)?, floor: Double = 0) -> Outcome {
+    if abs(real - est) <= max(floor, est * 0.08) { return .exact }
     let r = range ?? (est * 0.7, est * 1.5)
     if real < r.low { return .faster }
     if real > r.high { return .slower }
@@ -159,8 +160,16 @@ struct Celebration {
     let delta: Double
     /// The estimate, for "×6" past it.
     var estimate: Double = 0
+    /// The likely range, for the ore the mine finds.
+    var range: (low: Double, high: Double)? = nil
 
     static let duration: Double = 3.5
+
+    /// What the pickaxe found (Miniera.swift), nil without an estimate.
+    var ore: Ore? { estimate > 0 ? Ore(real: estimate + delta, estimate: estimate, range: range) : nil }
+
+    /// "36s su 30s": the real time on the estimate.
+    var oreDetail: String { "\(clock(estimate + delta)) su \(clock(estimate))" }
 
     /// Under the sticker: how far from the estimate.
     var detail: String {
@@ -238,13 +247,17 @@ struct CelebrationView: View {
         let p = min(1, max(0, t / 0.45))
         let c1 = 1.70158, c3 = c1 + 1
         let back = 1 + c3 * pow(p - 1, 3) + c1 * pow(p - 1, 2)  // ease out with overshoot
-        let main = celebration.outcome.palette[0]
-        return VStack(spacing: 0) {
-            Text(celebration.outcome.stamp)
-                .font(.system(size: 15, weight: .black, design: .rounded))
-            Text(celebration.detail)
-                .font(.timer(10, .bold))
-                .foregroundStyle(.secondary)
+        let ore = GameMood.current == .miniera ? celebration.ore : nil
+        let main = ore.map { Color(nsColor: $0.tones.light) } ?? celebration.outcome.palette[0]
+        return HStack(spacing: 6) {
+            if let ore { OreIcon(ore: ore, size: 20) }
+            VStack(spacing: 0) {
+                Text(ore?.name ?? celebration.outcome.stamp)
+                    .font(.system(size: 15, weight: .black, design: .rounded))
+                Text(ore != nil ? celebration.oreDetail : celebration.detail)
+                    .font(.timer(10, .bold))
+                    .foregroundStyle(.secondary)
+            }
         }
         .foregroundStyle(Color.primary)
         .padding(.horizontal, 11)

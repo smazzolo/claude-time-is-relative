@@ -24,6 +24,8 @@ import SwiftUI
 //   TASKETA_DEBUG_CELEBRATE=1 TaskETA the app, celebrating the first rows (one outcome each) every 5 seconds
 //   TASKETA_DEBUG_GOLF=1 TaskETA     the app with the mini golf unlocked (not saved), sample games in the dashboard
 //   TASKETA_DEBUG_GEMS=1             a sample day of gems in the dashboard
+//   TASKETA_DEBUG_COMBO=N            the mini golf's free play as with a combo of N (obstacles from 5)
+//   TASKETA_DEBUG_HOLE=N             every game is hole N of the day's round, not written down
 //   TASKETA_DEBUG_DASH=edit,all,…    how the dashboard snapshot is drawn (see DashboardGrid.swift)
 //   TaskETA --cheer 0|1|2|3         plays the cheer of a hole off that many cushions, then exits
 //   TaskETA --snapshot F --demo --holeinone N   the panel with the show of a hole off N cushions
@@ -383,6 +385,7 @@ enum SelfTest {
         failures += CampoEngineTest.failures()
         failures += GolfRulesTest.failures()
         failures += GameMoodTest.failures()
+        failures += MineTest.failures()
 
         print(failures.isEmpty ? "selftest ok" : "selftest failed: " + failures.joined(separator: "; "))
         return failures.isEmpty
@@ -413,7 +416,7 @@ extension TaskStore {
         for item in items {
             guard let result = item.outcome(at: now) else { continue }
             store.celebrations[item.key] = Celebration(outcome: result.outcome, start: now - (starts[item.id] ?? 1),
-                                                       delta: result.delta, estimate: item.estimate ?? 0)
+                                                       delta: result.delta, estimate: item.estimate ?? 0, range: item.range)
         }
         return store
     }
@@ -595,6 +598,7 @@ if let i = args.firstIndex(of: "--snapshot"), i + 1 < args.count {
     exit(ok ? 0 : 1)
 }
 
+GameMood.migrate()
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate

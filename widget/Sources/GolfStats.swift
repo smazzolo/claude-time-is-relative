@@ -80,6 +80,13 @@ struct GolfResult: Equatable {
     var streak: Int
     var newCushionRecord: Bool
     var challengeDone: Bool
+    /// Holes in one in a row, this game included.
+    var combo = 0
+    /// The obstacles that were on the course (GolfRules.swift).
+    var obstacles = 0
+    /// The hole of the round of the day this game was (from 1), and the round's card after it.
+    var roundHole: Int? = nil
+    var round: GolfRoundCard? = nil
 }
 
 struct GolfAchievement: Identifiable {
@@ -90,14 +97,105 @@ struct GolfAchievement: Identifiable {
     let earned: Bool
 }
 
+/// The round of the day: 18 holes, each asking for 0 to 5 cushions, drawn from the day itself (the
+/// same all day, new at midnight). A hole drops only off at least that many cushions in the shot;
+/// from hole 6 the course has obstacles and the ball starts somewhere at random. Once the 18 are
+/// played the game is free until the next day.
+struct GolfRound: Equatable {
+    static let holes = 18
+    static let maxCushions = 5
+    let day: String
+    let needs: [Int]
+
+    static func of(_ date: Date = Date()) -> GolfRound {
+        let day = Calendar.current.ordinality(of: .day, in: .era, for: date) ?? 0
+        var random = GolfSeeded(state: UInt64(day) &* 0x9E37_79B9_7F4A_7C15)
+        return GolfRound(day: GolfStats.dayKey(date), needs: (0..<holes).map { _ in Int.random(in: 0...maxCushions, using: &random) })
+    }
+
+    /// One obstacle from hole 6, one more every 3 holes, at most 4; and from 6 the ball does not
+    /// start from the hole.
+    static func obstacles(hole: Int) -> Int { hole < 6 ? 0 : min(4, 1 + (hole - 6) / 3) }
+    static func ballAtRandom(hole: Int) -> Bool { hole >= 6 }
+    /// Shots gone wrong in a hole of the round before the way out to the classic game shows.
+    static let missesBeforeClassic = 4
+}
+
+/// The hole of the round of the day a game plays (from 1).
+struct GolfRoundHole: Equatable {
+    let round: GolfRound
+    let hole: Int
+    var cushions: Int { round.needs.indices.contains(hole - 1) ? round.needs[hole - 1] : 0 }
+}
+
+/// A round as played, kept for good: the cushions each hole asked for and, hole by hole, the shots
+/// (0: the ball was left alone, a "–" on the card) and the cushions of the shot that went in.
+struct GolfRoundCard: Codable, Equatable {
+    var day: String
+    var needs: [Int]
+    var shots: [Int] = []
+    var cushions: [Int] = []
+
+    init(_ round: GolfRound) {
+        day = round.day
+        needs = round.needs
+    }
+
+    /// The hole the next game plays (from 1), nil once the 18 are played.
+    var nextHole: Int? { shots.count < needs.count ? shots.count + 1 : nil }
+    var done: Bool { nextHole == nil }
+    var holesMade: Int { shots.filter { $0 > 0 }.count }
+    /// Against par 3, over the holes made.
+    var overPar: Int { shots.filter { $0 > 0 }.reduce(0) { $0 + $1 - GolfPar.par } }
+
+    mutating func record(shots: Int, cushions: Int) {
+        guard !done else { return }
+        self.shots.append(shots)
+        self.cushions.append(cushions)
+    }
+}
+
+/// The same numbers from the same seed (SplitMix64): the round of a day, and the selftest.
+struct GolfSeeded: RandomNumberGenerator {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+}
+
 /// The history, kept in the app's preferences.
 struct GolfStats {
     var games: [GolfRecord] = []
     /// Days (yyyy-MM-dd) the challenge was met.
     var challengeDays: [String] = []
+    /// Every round of the day played, oldest first (kept apart: the games are only the last 500).
+    var rounds: [GolfRoundCard] = []
 
     private static let gamesKey = "golfGames"
     private static let daysKey = "golfChallengeDays"
+    private static let roundsKey = "golfRounds"
+
+    /// Today's round as played so far (a new card when not started).
+    func round(_ date: Date = Date()) -> GolfRoundCard {
+        let today = GolfRound.of(date)
+        return rounds.last { $0.day == today.day } ?? GolfRoundCard(today)
+    }
+
+    /// Writes a hole into the card of that round (the one of the day the game started).
+    mutating func record(_ round: GolfRound, shots: Int, cushions: Int) -> GolfRoundCard {
+        if let i = rounds.lastIndex(where: { $0.day == round.day }) {
+            rounds[i].record(shots: shots, cushions: cushions)
+            return rounds[i]
+        }
+        var card = GolfRoundCard(round)
+        card.record(shots: shots, cushions: cushions)
+        rounds.append(card)
+        return card
+    }
 
     /// What the dashboard shows: the saved games, or the sample ones with TASKETA_DEBUG_GOLF.
     static func forDashboard() -> GolfStats { DashDebug.golf ? sample() : load() }
@@ -109,12 +207,17 @@ struct GolfStats {
             stats.games = games
         }
         stats.challengeDays = defaults.stringArray(forKey: daysKey) ?? []
+        if let data = defaults.data(forKey: roundsKey),
+           let rounds = try? JSONDecoder().decode([GolfRoundCard].self, from: data) {
+            stats.rounds = rounds
+        }
         return stats
     }
 
     func save(_ defaults: UserDefaults = .standard) {
         if let data = try? JSONEncoder().encode(Array(games.suffix(500))) { defaults.set(data, forKey: GolfStats.gamesKey) }
         defaults.set(Array(challengeDays.suffix(400)), forKey: GolfStats.daysKey)
+        if let data = try? JSONEncoder().encode(Array(rounds.suffix(1000))) { defaults.set(data, forKey: GolfStats.roundsKey) }
     }
 
     static func dayKey(_ date: Date) -> String {
@@ -141,6 +244,18 @@ struct GolfStats {
         var best = 0, run = 0
         for g in games {
             run = g.sunk ? run + 1 : 0
+            best = max(best, run)
+        }
+        return best
+    }
+
+    /// The combo: holes in one in a row at the end of the history, and the longest run ever. From 5
+    /// the course has obstacles (GolfObstacle).
+    var combo: Int { games.reversed().prefix { $0.sunk && $0.shots == 1 }.count }
+    var bestCombo: Int {
+        var best = 0, run = 0
+        for g in games {
+            run = g.sunk && g.shots == 1 ? run + 1 : 0
             best = max(best, run)
         }
         return best
@@ -192,7 +307,8 @@ struct GolfStats {
             challengeDone = true
         }
         return GolfResult(record: game, par: GolfPar.label(shots: shots), streak: now,
-                          newCushionRecord: sunk && cushions > oldBest && cushions > 0, challengeDone: challengeDone)
+                          newCushionRecord: sunk && cushions > oldBest && cushions > 0, challengeDone: challengeDone,
+                          combo: combo)
     }
 
     /// A few games, for snapshots and tests (TASKETA_DEBUG_GOLF shows them in the dashboard).

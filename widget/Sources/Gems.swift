@@ -205,7 +205,7 @@ struct GemStats {
     static func current(_ index: URL = TaskStore.indexURL) -> GemStats {
         let key = "\(index.path)|\(fileStamp(index.path))|\(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970)"
         if let cache, cache.key == key { return cache.stats }
-        let stats = GemStats(PastTask.load(from: index))
+        let stats = GemStats(PastTask.loadShared(from: index))
         cache = (key, stats)
         return stats
     }
@@ -236,7 +236,27 @@ enum WidgetTheme: String, CaseIterable {
         }
     }
 
+    /// The name in the mood: the mine's Prato, Notte and Oro, or the golf names.
+    func title(_ mood: GameMood) -> String {
+        guard mood == .miniera else { return name }
+        switch self {
+        case .fairway: return "Prato"
+        case .notte: return "Notte"
+        case .oro: return "Oro"
+        }
+    }
+
+    /// In the mine a style is won with blocks of diamond: 1, 5 and 10.
+    var blocks: Int {
+        switch self {
+        case .fairway: return 1
+        case .notte: return 5
+        case .oro: return 10
+        }
+    }
+
     func how(_ mood: GameMood = .current) -> String {
+        if mood == .miniera { return blocks == 1 ? "fai 1 blocco di diamante" : "fai \(blocks) blocchi di diamante" }
         switch self {
         case .fairway: return "arriva a Dilettante (10.000 punti)"
         case .notte: return "fai 10 \(mood.goods) di fila"
@@ -250,6 +270,12 @@ enum WidgetTheme: String, CaseIterable {
         case .notte: return s.bestStreak >= 10
         case .oro: return s.points >= 40_000
         }
+    }
+
+    /// The styles won: with blocks of diamond (the mine) or by the golf's rules (the minigolf),
+    /// whichever mood is on, so moving to the mine takes nothing away.
+    static func won(gems: GemStats, mine: MineStats) -> [WidgetTheme] {
+        allCases.filter { mine.blocks >= $0.blocks || $0.isUnlocked(gems) }
     }
 }
 
@@ -436,11 +462,11 @@ struct GemsCard: View {
                 Text("Come si contano: ogni task con la stima di Claude è una buca e la stima è il suo par. Una \(mood.good) vale i suoi punti più 25 per ogni \(mood.good) di fila prima, fino a +250.")
                     .font(CampoFont.text(11)).foregroundStyle(s.muted).fixedSize(horizontal: false, vertical: true)
             }
-        case .styles: PhoneThemeTiles(stats: stats, mood: mood)
+        case .styles: PhoneThemeTiles(won: WidgetTheme.won(gems: stats, mine: MineStats.current()).map(\.rawValue), mood: mood)
         case .mood:
             VStack(alignment: .leading, spacing: 6) {
                 GameMoodPicker().frame(maxWidth: 420, alignment: .leading)
-                Text("Le regole non cambiano: cambiano i nomi e i segni.").font(CampoFont.text(11)).foregroundStyle(s.muted)
+                Text("La miniera conta diamanti, blocchi e fari; il minigolf, l'extra, i punti e le buche.").font(CampoFont.text(11)).foregroundStyle(s.muted)
             }
         }
     }
@@ -644,14 +670,14 @@ extension WidgetTheme {
 /// The iPhone widget's styles as tiles: a small preview of each, a line on what it looks like, and
 /// «Usa sull'iPhone», or the padlock with how to win it. No more names to type in the Parameter.
 struct PhoneThemeTiles: View {
-    let stats: GemStats
+    /// The styles won, by name.
+    let won: [String]
     let mood: GameMood
     @AppStorage(PhoneTheme.key) private var pick = PhoneTheme.auto
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let s = CampoStyle(scheme)
-        let won = WidgetTheme.allCases.filter { $0.isUnlocked(stats) }.map(\.rawValue)
         let inUse = won.contains(pick) ? pick : PhoneTheme.auto
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 10) {
@@ -659,7 +685,7 @@ struct PhoneThemeTiles: View {
                     AutoPreview()
                 }
                 ForEach(WidgetTheme.allCases, id: \.self) { t in
-                    tile(id: t.rawValue, name: t.name, about: t.about, won: won.contains(t.rawValue), how: t.how(mood), inUse: inUse, s) {
+                    tile(id: t.rawValue, name: t.title(mood), about: t.about, won: won.contains(t.rawValue), how: t.how(mood), inUse: inUse, s) {
                         ThemePreview(theme: t)
                     }
                 }
@@ -746,13 +772,22 @@ struct AutoPreview: View {
 /// The results as a widget: the level and the way to the next one, or the whole card (scrolling inside).
 struct GemsWidget: View {
     let stats: GemStats
+    let mine: MineStats
     let size: WidgetSize
     @Environment(\.colorScheme) private var scheme
     @AppStorage(GameMood.key) private var moodRaw = GameMood.fallback.rawValue
 
     var body: some View {
         let mood = GameMood(rawValue: moodRaw) ?? .fallback
-        if size.height >= 2 {
+        if mood == .miniera {
+            if size.height < 2 {
+                MinieraStrip(stats: mine)
+            } else if DashDebug.snapshot {
+                MinieraCard(stats: mine, gems: stats, wide: size.width >= 3)
+            } else {
+                ScrollView { MinieraCard(stats: mine, gems: stats, wide: size.width >= 3) }
+            }
+        } else if size.height >= 2 {
             CampoPlate(title: mood.cardTitle, subtitle: mood.cardSubtitle) {
                 if DashDebug.snapshot {
                     GemsCard(stats: stats)
