@@ -86,15 +86,15 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         }
         let hide = store.hidePrompts
         let now = Date().timeIntervalSince1970
-        let title = waiting ? "Claude ti aspetta"
-            : item.outcome(at: now).map { "\($0.outcome.emoji) Task finito" } ?? "Task finito"
+        let title = waiting ? L("Claude needs you", "Claude ti aspetta")
+            : item.outcome(at: now).map { L("\($0.outcome.emoji) Task done", "\($0.outcome.emoji) Task finito") } ?? L("Task done", "Task finito")
         let subtitle = item.shownName(hidePrompts: hide)
         let body: String
         if waiting {
             body = item.waitingText(hidePrompts: hide)
         } else {
-            var parts = ["Reale \(clock(item.elapsed(at: now)))"]
-            if let est = item.estimateText { parts.append("stima \(est)") }
+            var parts = [L("Actual \(clock(item.elapsed(at: now)))", "Reale \(clock(item.elapsed(at: now)))")]
+            if let est = item.estimateText { parts.append(L("est. \(est)", "stima \(est)")) }
             if let over = item.overrunText(at: now) { parts.append(over) }
             body = parts.joined(separator: ", ")
         }
@@ -116,10 +116,10 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
     /// One notification of each kind, of the app's own (tests only).
     func showSamplesForDebug() {
-        toasts.show(Toast(waiting: false, title: "Task finito", subtitle: "Esempio di task finito",
-                          body: "Reale 4m10s, stima ~3 min, +1 min oltre la stima", late: true))
-        toasts.show(Toast(waiting: true, title: "Claude ti aspetta", subtitle: "Esempio di task in attesa",
-                          body: "ha una domanda per te"))
+        toasts.show(Toast(waiting: false, title: L("Task done", "Task finito"), subtitle: L("Sample finished task", "Esempio di task finito"),
+                          body: L("Actual 4m10s, est. ~3 min, +1 min over the estimate", "Reale 4m10s, stima ~3 min, +1 min oltre la stima"), late: true))
+        toasts.show(Toast(waiting: true, title: L("Claude needs you", "Claude ti aspetta"), subtitle: L("Sample waiting task", "Esempio di task in attesa"),
+                          body: L("has a question for you", "ha una domanda per te")))
     }
 
     private func authorize() {
@@ -175,7 +175,7 @@ struct ToastView: View {
                     Text(toast.title).font(.system(size: 12, weight: .semibold))
                     Spacer(minLength: 4)
                     if toast.url != nil {
-                        Text("Apri la chat")
+                        Text(L("Open the chat", "Apri la chat"))
                             .font(.system(size: 10.5, weight: .medium))
                             .foregroundStyle(hover ? Color.primary : Color.secondary)
                     }
@@ -190,8 +190,8 @@ struct ToastView: View {
                     .buttonStyle(.plain)
                     .opacity(hover ? 1 : 0)
                     .allowsHitTesting(hover)
-                    .help("Chiudi la notifica")
-                    .accessibilityLabel("Chiudi la notifica")
+                    .help(L("Close the notification", "Chiudi la notifica"))
+                    .accessibilityLabel(L("Close the notification", "Chiudi la notifica"))
                 }
                 Text(toast.subtitle).font(.system(size: 12)).lineLimit(1).truncationMode(.tail)
                 Text(toast.body)

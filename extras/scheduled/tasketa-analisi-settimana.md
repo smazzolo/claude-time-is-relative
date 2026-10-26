@@ -19,7 +19,7 @@ Sei un analista esterno. Analizzi i tempi dei task di Claude Code di un utente (
 
 4. Scrivi il file ~/.claude/task-eta/insights.json (UTF-8), esattamente in questa forma, senza markdown:
    {"v": 1, "generated": "<data e ora ISO 8601 con fuso, es. 2026-10-26T09:00:00+01:00>", "period": "<es. 19-26 ottobre>", "headline": "<una frase, al massimo 70 caratteri>", "items": [{"title": "<al massimo 45 caratteri>", "body": "<1 o 2 frasi, al massimo 220 caratteri>", "kind": "trend|record|tip|warning"}]}
-   In italiano semplice, dando del tu, frasi corte, numeri arrotondati in modo leggibile (es. "1,3 volte la stima", "62%").
+   Nella lingua indicata da "language" nel file: "it" in italiano semplice, dando del tu, frasi corte, numeri arrotondati in modo leggibile (es. "1,3 volte la stima", "62%"); "en" in inglese semplice, con le stesse regole (es. "1.3 times the estimate", "period": "19-26 October").
 
 5. Controlla che il file sia JSON valido con:
    /Library/Developer/CommandLineTools/usr/bin/python3 -c "import json, os; d=json.load(open(os.path.expanduser('~/.claude/task-eta/insights.json'))); assert d['headline'] and d['items']; print(len(d['items']), 'punti')"

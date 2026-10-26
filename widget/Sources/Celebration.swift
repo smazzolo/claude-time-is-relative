@@ -10,8 +10,8 @@ enum Outcome: CaseIterable {
     /// The sticker: one meme per outcome.
     var stamp: String {
         switch self {
-        case .exact: return "🤌 Dai che ci siamo"
-        case .faster: return "🦵 C'hai quella gamba lì"
+        case .exact: return L("🤌 Chef's kiss", "🤌 Dai che ci siamo")
+        case .faster: return L("🦵 Speedrun!", "🦵 C'hai quella gamba lì")
         case .onTime: return "🎉 GG"
         case .slower: return "🔥 This is fine"
         }
@@ -168,14 +168,14 @@ struct Celebration {
     /// What the pickaxe found (Miniera.swift), nil without an estimate.
     var ore: Ore? { estimate > 0 ? Ore(real: estimate + delta, estimate: estimate, range: range) : nil }
 
-    /// "36s su 30s": the real time on the estimate.
-    var oreDetail: String { "\(clock(estimate + delta)) su \(clock(estimate))" }
+    /// "36s of 30s": the real time on the estimate.
+    var oreDetail: String { L("\(clock(estimate + delta)) of \(clock(estimate))", "\(clock(estimate + delta)) su \(clock(estimate))") }
 
     /// Under the sticker: how far from the estimate.
     var detail: String {
         switch outcome {
-        case .exact: return "stima centrata"
-        case .onTime: return "nei tempi"
+        case .exact: return L("spot on", "stima centrata")
+        case .onTime: return L("on time", "nei tempi")
         case .faster: return "−" + clock(-delta)
         case .slower:
             let ratio = estimate > 0 ? (estimate + delta) / estimate : 0

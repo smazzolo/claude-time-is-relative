@@ -61,8 +61,9 @@ struct DroppedItem: View {
             }
             .onHover { inside in withAnimation(.easeOut(duration: 0.12)) { hover = inside } }
             .onTapGesture(perform: collect)
-            .help("\(drop.ore.name) (\(drop.ore.sign.lowercased())): \(drop.detail). Un clic per raccoglierlo: la riga esce dalla lista")
-            .accessibilityLabel("\(drop.ore.name), da raccogliere")
+            .help(L("\(drop.ore.name) (\(drop.ore.sign.lowercased())): \(drop.detail). Click to pick it up: the row leaves the list",
+                    "\(drop.ore.name) (\(drop.ore.sign.lowercased())): \(drop.detail). Un clic per raccoglierlo: la riga esce dalla lista"))
+            .accessibilityLabel(L("\(drop.ore.name), to pick up", "\(drop.ore.name), da raccogliere"))
             .accessibilityAddTraits(.isButton)
             .reportsClickFrame()
     }

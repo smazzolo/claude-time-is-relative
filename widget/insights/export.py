@@ -25,6 +25,17 @@ DIR = os.environ.get("TASK_ETA_DIR") or os.path.join(HOME, ".claude", "task-eta"
 INDEX = os.path.join(DIR, "index.json")
 OUT = os.path.join(DIR, "insights-input.json")
 
+
+def language():
+    """The language TaskETA shows (language.json, written by the app or `task_eta.py language`): the
+    analysis is written in it. English without a choice."""
+    try:
+        with open(os.path.join(DIR, "language.json"), encoding="utf-8") as fh:
+            lang = json.load(fh).get("language")
+    except (OSError, ValueError, AttributeError):
+        lang = None
+    return lang if lang in ("en", "it") else "en"
+
 # The same rules as the app (Celebration.swift outcomeOf, Gems.swift).
 GEM_OF = {"exact": "diamond", "faster": "sapphire", "onTime": "emerald", "slower": "pebble"}
 GEM_POINTS = {"diamond": 300, "sapphire": 150, "emerald": 100, "pebble": 0}
@@ -176,6 +187,7 @@ def build(now=None):
     misses = sorted((t for t in this if t["outcome"] == "slower"), key=lambda t: -t["real"] / t["est"])[:6]
     return {
         "about": ABOUT,
+        "language": language(),
         "generated": datetime.fromtimestamp(now).astimezone().isoformat(timespec="seconds"),
         "period": {"from": datetime.fromtimestamp(week_start).strftime("%Y-%m-%d"),
                    "to": datetime.fromtimestamp(now).strftime("%Y-%m-%d")},

@@ -790,7 +790,7 @@ func overText(_ seconds: Double) -> String {
 func timesText(_ ratio: Double) -> String {
     let r = (ratio * 10).rounded() / 10
     if r >= 10 || r == r.rounded() { return "×\(safeInt(r.rounded()))" }
-    return "×" + String(format: "%.1f", r).replacingOccurrences(of: ".", with: ",")
+    return "×" + Loc.decimal(r)
 }
 
 extension TaskItem {
@@ -798,7 +798,8 @@ extension TaskItem {
     func overrunText(at now: Double, short: Bool = false) -> String? {
         guard let o = overrun(at: now) else { return nil }
         let times = o.ratio >= 2 ? " (\(timesText(o.ratio)))" : ""
-        return short ? overText(o.seconds) + times : "\(overText(o.seconds)) oltre la stima\(times)"
+        return short ? overText(o.seconds) + times
+            : L("\(overText(o.seconds)) over the estimate\(times)", "\(overText(o.seconds)) oltre la stima\(times)")
     }
 
     var estimateText: String? {
@@ -832,12 +833,12 @@ extension TaskItem {
         let detail = hidePrompts ? "" : input?.detail?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let what: String
         switch input?.kind {
-        case "question", "domanda": what = "ha una domanda per te"
-        case "plan", "piano": what = "piano da approvare"
-        case "choice", "scelta": what = "scegli dove eseguirlo"
-        case "permission", "permesso": what = "serve un permesso"
-        case "reply", "risposta": what = "ti ha chiesto qualcosa"
-        default: what = "aspetta la tua risposta"
+        case "question", "domanda": what = L("has a question for you", "ha una domanda per te")
+        case "plan", "piano": what = L("plan to approve", "piano da approvare")
+        case "choice", "scelta": what = L("pick where to run it", "scegli dove eseguirlo")
+        case "permission", "permesso": what = L("permission needed", "serve un permesso")
+        case "reply", "risposta": what = L("asked you something", "ti ha chiesto qualcosa")
+        default: what = L("waiting for your reply", "aspetta la tua risposta")
         }
         return detail.isEmpty ? what : "\(what): \(detail)"
     }

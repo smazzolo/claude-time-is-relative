@@ -23,7 +23,7 @@ Tre cose che Nick vuole sempre:
 | L'esempio vero, la skill del gioco di TaskETA | `~/.claude/skills/tasketa-gioco/`: `references/dove-sono.py` (lo script sui dati veri), `templates/il-campo.html` (la mappa) |
 | Il progetto scritto del campo | `~/Downloads/claude-time-is-relative/docs/gioco-progressione.md` |
 | Timbri, pallino, minigolf, dino | `YAKO.md` nella stessa repo, sezioni "Animazioni di fine task" e "Easter egg" |
-| La mappa pubblicata | https://claude.ai/artifact/85USnJRh2AFX1C3TV6yv3Y |
+| La mappa pubblicata | `<link dell'artifact privato, nella skill installata>` |
 
 I file dell'esempio si leggono e basta. Se Nick parla del gioco di TaskETA, usa `tasketa-gioco`, non questa skill.
 

@@ -157,9 +157,10 @@ struct MinigolfHeatMap: View {
         let s = CampoStyle(scheme)
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("La mappa dei colpi").font(CampoFont.display(16)).foregroundStyle(s.ink)
-                Text(traces.isEmpty ? "dove tiri e dove va la pallina"
-                     : "ultime \(traces.count) \(traces.count == 1 ? "partita" : "partite"), \(shotCount) tiri")
+                Text(L("The shot map", "La mappa dei colpi")).font(CampoFont.display(16)).foregroundStyle(s.ink)
+                Text(traces.isEmpty ? L("where you shoot and where the ball goes", "dove tiri e dove va la pallina")
+                     : L("last \(traces.count) game\(traces.count == 1 ? "" : "s"), \(shotCount) shot\(shotCount == 1 ? "" : "s")",
+                         "ultime \(traces.count) \(traces.count == 1 ? "partita" : "partite"), \(shotCount) tiri"))
                     .font(CampoFont.text(11.5)).foregroundStyle(s.muted)
             }
             Canvas { ctx, size in draw(&ctx, size: size, s) }
@@ -192,12 +193,14 @@ struct MinigolfHeatMap: View {
 
     private var caption: String {
         guard !traces.isEmpty else {
-            return "Si accende alla prossima partita: ogni tiro lascia la sua scia e i punti da cui tiri si scaldano."
+            return L("It lights up with your next game: every shot leaves its trail, and the spots you shoot from heat up.",
+                     "Si accende alla prossima partita: ogni tiro lascia la sua scia e i punti da cui tiri si scaldano.")
         }
         let lengths = traces.flatMap(\.lengths)
         let total = lengths.reduce(0, +) * mmPerPoint / 1000
         let longest = (lengths.max() ?? 0) * mmPerPoint / 10
-        return "Tiri quasi sempre da \(corner). La pallina ha corso \(decimal(total)) m sul tuo schermo, il tiro più lungo \(safeInt(longest.rounded())) cm."
+        return L("You mostly shoot from \(corner). The ball has rolled \(Loc.decimal(total)) m on your screen, the longest shot \(safeInt(longest.rounded())) cm.",
+                 "Tiri quasi sempre da \(corner). La pallina ha corso \(Loc.decimal(total)) m sul tuo schermo, il tiro più lungo \(safeInt(longest.rounded())) cm.")
     }
 
     /// The third of the list most shots start from, in words.
@@ -206,8 +209,9 @@ struct MinigolfHeatMap: View {
         var counts = [Int](repeating: 0, count: 9)
         for (x, y) in starts { counts[min(2, Int(y * 3)) * 3 + min(2, Int(x * 3))] += 1 }
         let i = counts.indices.max { counts[$0] < counts[$1] } ?? 4
-        let rows = ["in alto", "a metà", "in basso"], cols = ["a sinistra", "al centro", "a destra"]
-        return i == 4 ? "il centro della lista" : "\(rows[i / 3]) \(cols[i % 3])"
+        let rows = [L("top", "in alto"), L("middle", "a metà"), L("bottom", "in basso")]
+        let cols = [L("left", "a sinistra"), L("centre", "al centro"), L("right", "a destra")]
+        return i == 4 ? L("the middle of the list", "il centro della lista") : L("the \(rows[i / 3]) \(cols[i % 3])", "\(rows[i / 3]) \(cols[i % 3])")
     }
 
     private func draw(_ ctx: inout GraphicsContext, size: CGSize, _ s: CampoStyle) {
@@ -229,7 +233,7 @@ struct MinigolfHeatMap: View {
         func at(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: field.minX + x * field.width, y: field.minY + y * field.height) }
 
         guard !traces.isEmpty else {
-            ctx.draw(Text("nessun tiro ancora").font(CampoFont.display(13, .semibold)).foregroundColor(.white.opacity(0.5)),
+            ctx.draw(Text(L("no shots yet", "nessun tiro ancora")).font(CampoFont.display(13, .semibold)).foregroundColor(.white.opacity(0.5)),
                      at: CGPoint(x: field.midX, y: field.midY))
             return
         }
@@ -328,6 +332,11 @@ enum GolfTraceTest {
         for i in 1...400 { r.sample(CGPoint(x: Double(i % 200), y: 10)) }
         let long = r.finished(sunk: false)?.shots.last ?? []
         check(long.count <= 2 * GolfTraceRecorder.perShot && long.count >= 40 && long[0] == 0, "trace: a long shot halves its points (\(long.count / 2))")
+        // The mini golf's words in both languages (the Italian unchanged since v2).
+        let it = Loc.testing(.it) { [Golf.cushions(3, exact: true), Golf.cushions(1), Golf.cushions(0, exact: true), Golf.points(-100), GolfPar.label(shots: 5)] }
+        check(it == ["3 sponde esatte", "1 sponda", "nessuna sponda, dritta", "−100 punti", "Doppio bogey"], "golf words, Italian: \(it)")
+        let en = Loc.testing(.en) { [Golf.cushions(3, exact: true), Golf.cushions(1), Golf.points(200), GolfPar.label(shots: 5), GolfPar.label(shots: 1)] }
+        check(en == ["exactly 3 cushions", "1 cushion", "+200 points", "Double bogey", "Ace"], "golf words, English: \(en)")
         return out
     }
 }

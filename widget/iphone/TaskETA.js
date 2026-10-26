@@ -11,6 +11,21 @@
 const MAC = "__TASKETA_URL__"       // the Mac's name on the network: follows it when its IP changes
 const MAC_IP = "__TASKETA_IP_URL__" // its IP when the script was copied: no name lookup needed
 const TOKEN = "__TASKETA_TOKEN__"
+// The Mac app's language when it wrote the script ("en" or "it"); English if it was not filled in.
+const LANG_SET = "__TASKETA_LANG__"
+// The language of the Mac's last answer wins, so a switch on the Mac reaches a script copied by hand too
+// (from the next refresh); else the one written here.
+const LANG = (() => {
+  try {
+    const fm = FileManager.local()
+    const cache = fm.joinPath(fm.documentsDirectory(), "taskETA-ultimo.json")
+    const last = fm.fileExists(cache) ? JSON.parse(fm.readString(cache)).lang : null
+    if (last === "it" || last === "en") return last
+  } catch (e) {}
+  return LANG_SET === "it" ? "it" : "en"
+})()
+// A text in the script's language: English first, then Italian.
+const T = (en, it) => LANG === "it" ? it : en
 // The widget gets little time to run: past this the Mac counts as away and the last data shows.
 const WAIT_MS = 4000
 
@@ -35,12 +50,12 @@ const DARK = {
 // the Mac (Gems.swift, WidgetTheme). The Mac sends the one picked there with «Usa sull'iPhone» as
 // "theme"; a name written in the widget's Parameter field wins over it.
 const THEMES = {
-  auto: { name: "Chiaro o scuro, come l'iPhone", mode: "auto" },
+  auto: { name: T("Light or dark, like the iPhone", "Chiaro o scuro, come l'iPhone"), mode: "auto" },
   fairway: { name: "Fairway", mode: "dark", bg: ["#1A5E41", "#0F3D2C", "#092A1E"],
     text: ["#F3F7EF", "#A9C7B5", "#6E9583"], running: "#FFD66B" },
-  notte: { name: "Golf di notte", mode: "dark", bg: ["#18204A", "#0B1026", "#04060E"],
+  notte: { name: T("Night golf", "Golf di notte"), mode: "dark", bg: ["#18204A", "#0B1026", "#04060E"],
     text: ["#EAF0FF", "#8C96BF", "#545D8C"], running: "#7CF7D4" },
-  oro: { name: "Trofeo", mode: "light", bg: ["#FFF7D6", "#F4DD8F", "#DDB24C"],
+  oro: { name: T("Trophy", "Trofeo"), mode: "light", bg: ["#FFF7D6", "#F4DD8F", "#DDB24C"],
     text: ["#3A2A05", "#77591A", "#A0823C"], running: "#1C8F52" },
 }
 const THEME_WORDS = { fairway: "fairway", verde: "fairway", green: "fairway", notte: "notte", night: "notte",
@@ -64,7 +79,7 @@ function applyTheme(param, d) {
   const won = wonOf(d)
   const hints = hintsOf(d)
   THEME = id && won.includes(id) ? THEMES[id] : THEMES.auto
-  lockedNote = id && !won.includes(id) ? "🔒 " + THEMES[id].name + ": " + (hints[id] || "ancora da vincere") : null
+  lockedNote = id && !won.includes(id) ? "🔒 " + THEMES[id].name + ": " + (hints[id] || T("not won yet", "ancora da vincere")) : null
   if (THEME.text) [PRIMARY, SECONDARY, TERTIARY] = THEME.text.map((hex) => new Color(hex))
   else [PRIMARY, SECONDARY, TERTIARY] = [tint("#1D1D1F"), tint("#86868B"), tint("#AEAEB2")]
 }
@@ -78,6 +93,9 @@ const ink = (alpha) => new Color("#000000", alpha)
 
 // ---- data
 
+// The Mac turned the token down (a new code): marks the error, whatever else it says.
+const WRONG_CODE = T("wrong code", "codice")
+
 // One request to the Mac: the data, or why not.
 async function ask(base) {
   const req = new Request(base + "/status")
@@ -86,16 +104,17 @@ async function ask(base) {
   const data = await req.loadJSON()
   const code = req.response && req.response.statusCode
   if (code === 200 && data && data.v === 1) return data
-  throw new Error(code === 401 ? "codice" : "risposta strana (" + code + ")")
+  throw new Error(code === 401 ? WRONG_CODE : T("odd answer (", "risposta strana (") + code + ")")
 }
 
 // The IP and the name at once: the first good answer wins, and nothing waits past WAIT_MS.
 function firstAnswer(bases) {
   return new Promise((resolve, reject) => {
-    if (!bases.length) return reject(new Error("indirizzo del Mac mancante: rimetti lo script dalle impostazioni"))
+    if (!bases.length) return reject(new Error(T("the Mac's address is missing: put the script back from Settings",
+      "indirizzo del Mac mancante: rimetti lo script dalle impostazioni")))
     let left = bases.length
     const errors = []
-    const timer = Timer.schedule(WAIT_MS, false, () => reject(new Error("il Mac non risponde entro " + WAIT_MS / 1000 + " s")))
+    const timer = Timer.schedule(WAIT_MS, false, () => reject(new Error(T("the Mac doesn't answer within ", "il Mac non risponde entro ") + WAIT_MS / 1000 + " s")))
     for (const base of bases) {
       ask(base).then((data) => {
         timer.invalidate()
@@ -111,10 +130,13 @@ function firstAnswer(bases) {
   })
 }
 
+// The Mac's token changed: the script must be put back (noData says how).
+const CODE_CHANGED = T("Code changed: put the script back", "Codice cambiato: rimetti lo script")
+
 async function load() {
   const fm = FileManager.local()
   const cache = fm.joinPath(fm.documentsDirectory(), "taskETA-ultimo.json")
-  let problem = "Mac fuori rete"
+  let problem = T("Mac offline", "Mac fuori rete")
   let detail = null // the error itself, shown when you run the script in the app
   try {
     const data = await firstAnswer([MAC_IP, MAC].filter((u) => u && !u.includes("__TASKETA")))
@@ -123,7 +145,7 @@ async function load() {
     return { data, online: true, problem: null }
   } catch (e) {
     detail = (e && e.message) || String(e)
-    if (detail.includes("codice")) problem = "Codice cambiato: rimetti lo script"
+    if (detail.includes(WRONG_CODE)) problem = CODE_CHANGED
   }
   let old = null
   try {
@@ -169,11 +191,11 @@ function hhmm(ms) {
 // The bar's right side, as on the Mac: "stima ~2 min (1-3 min)" within the estimate, "stima
 // ~2 min" after it; just "~2 min" where room is short.
 function estimateText(t, short) {
-  if (!t.estimate) return short ? "" : "senza stima"
+  if (!t.estimate) return short ? "" : T("no estimate", "senza stima")
   const est = approx(t.estimate)
   if (short) return est
-  if (t.state !== "done" && !over(t) && t.low != null && t.high > t.low) return "stima " + est + " (" + minuteRange(t.low, t.high) + ")"
-  return "stima " + est
+  if (t.state !== "done" && !over(t) && t.low != null && t.high > t.low) return T("est. ", "stima ") + est + " (" + minuteRange(t.low, t.high) + ")"
+  return T("est. ", "stima ") + est
 }
 
 // The words under the row, as the Mac writes them (none while a task runs within its estimate).
@@ -191,11 +213,11 @@ function urgent(d) {
 function restText(rest, count = true) {
   const n = (states) => rest.filter((t) => states.includes(t.state)).length
   const parts = []
-  if (n(["waiting"])) parts.push(n(["waiting"]) + " ti aspetta")
-  if (n(["running", "background"])) parts.push(n(["running", "background"]) + " in corso")
-  if (n(["stale"])) parts.push(n(["stale"]) + (n(["stale"]) === 1 ? " fermo" : " fermi"))
-  if (n(["done"])) parts.push(n(["done"]) + (n(["done"]) === 1 ? " fatto" : " fatti"))
-  return (count ? "Altre " + rest.length : "Le altre") + ": " + parts.join(", ")
+  if (n(["waiting"])) parts.push(n(["waiting"]) + T(n(["waiting"]) === 1 ? " needs you" : " need you", " ti aspetta"))
+  if (n(["running", "background"])) parts.push(n(["running", "background"]) + T(" running", " in corso"))
+  if (n(["stale"])) parts.push(n(["stale"]) + T(" stalled", n(["stale"]) === 1 ? " fermo" : " fermi"))
+  if (n(["done"])) parts.push(n(["done"]) + T(" done", n(["done"]) === 1 ? " fatto" : " fatti"))
+  return (count ? T(rest.length + " more", "Altre " + rest.length) : T("The rest", "Le altre")) + ": " + parts.join(", ")
 }
 
 // How many rows fit in `room` points: each row's height, the gap between rows, and the line for
@@ -375,11 +397,11 @@ function symbol(stack, name, size, color) {
 }
 
 const BADGE = {
-  running: ["circle.fill", "in corso", GREEN],
-  waiting: ["hand.raised.fill", "ti aspetta", ORANGE],
+  running: ["circle.fill", T("running", "in corso"), GREEN],
+  waiting: ["hand.raised.fill", T("needs you", "ti aspetta"), ORANGE],
   background: ["hourglass", "in background", GREY],
-  stale: ["pause.circle", "fermo", GREY],
-  done: ["checkmark", "fatto", GREY],
+  stale: ["pause.circle", T("stalled", "fermo"), GREY],
+  done: ["checkmark", T("done", "fatto"), GREY],
 }
 
 // The state on the right of the title: "● in corso", "✋ ti aspetta"…
@@ -413,7 +435,7 @@ function bar(parent, t, d, online, width, height, o = {}) {
     date.textColor = color(52)
     date.lineLimit = 1
   } else {
-    const lead = t.state === "done" && !o.short ? "reale " + clock(t.elapsed) : clock(t.elapsed)
+    const lead = t.state === "done" && !o.short ? T("actual ", "reale ") + clock(t.elapsed) : clock(t.elapsed)
     text(s, lead, size, { weight: "semibold", color: color(lead.length * 6.5 + 10) })
     s.addSpacer()
   }
@@ -471,7 +493,7 @@ function compactRow(parent, t, d, online, width) {
   if (t.state === "waiting") {
     const r = hrow(top, 3)
     symbol(r, "hand.raised.fill", 9, ORANGE)
-    text(r, noteOf(t) || "ti aspetta", 10.5, { weight: "semibold", color: tint(ORANGE) })
+    text(r, noteOf(t) || T("needs you", "ti aspetta"), 10.5, { weight: "semibold", color: tint(ORANGE) })
   } else if (live(t) && over(t)) {
     text(top, t.over, 10.5, { weight: "semibold", color: tint(PACE_TEXT[t.pace] || PACE_TEXT.neutral) })
   } else {
@@ -487,29 +509,32 @@ function header(w, d, online, problem) {
   text(h, "Claude Code", 12.5, { weight: "semibold", color: SECONDARY })
   h.addSpacer()
   if (!d) return text(h, problem, 11, { color: SECONDARY })
-  if (!online) return text(h, "fuori rete dalle " + hhmm(d.at), 11, { weight: "semibold", color: SECONDARY })
+  if (!online) return text(h, T("offline since ", "fuori rete dalle ") + hhmm(d.at), 11, { weight: "semibold", color: SECONDARY })
   const parts = []
-  if (d.waiting) parts.push([d.waiting + " ti aspetta", tint(ORANGE)])
-  if (d.running || !d.done) parts.push([d.running + " in corso", SECONDARY])
-  if (d.done) parts.push([d.done === 1 ? "1 fatto" : d.done + " fatti", SECONDARY])
+  if (d.waiting) parts.push([d.waiting + T(d.waiting === 1 ? " needs you" : " need you", " ti aspetta"), tint(ORANGE)])
+  if (d.running || !d.done) parts.push([d.running + T(" running", " in corso"), SECONDARY])
+  if (d.done) parts.push([d.done === 1 ? T("1 done", "1 fatto") : d.done + T(" done", " fatti"), SECONDARY])
   parts.forEach(([label, color], i) => text(h, label + (i < parts.length - 1 ? "," : ""), 11.5, { weight: "semibold", color }))
 }
 
 function empty(w, size) {
   w.addSpacer()
-  text(w, "Nessuna sessione nell'ultima ora: appena Claude lavora sul Mac, compare qui.", size, { color: TERTIARY, lines: 3 })
+  text(w, T("No sessions in the last hour: as soon as Claude works on the Mac, it shows up here.",
+    "Nessuna sessione nell'ultima ora: appena Claude lavora sul Mac, compare qui."), size, { color: TERTIARY, lines: 3 })
   w.addSpacer()
 }
 
 // Nothing to show yet: what is wrong, and how to put it right.
 function noData(w, problem) {
-  const code = String(problem || "").startsWith("Codice")
+  const code = problem === CODE_CHANGED
   text(w, "TaskETA", 13, { weight: "semibold", color: SECONDARY })
   w.addSpacer(4)
-  text(w, problem || "Mac fuori rete", 13, { weight: "semibold", lines: 3 })
+  text(w, problem || T("Mac offline", "Mac fuori rete"), 13, { weight: "semibold", lines: 3 })
   w.addSpacer()
-  text(w, code ? "TaskETA sul Mac rimette lo script in iCloud Drive da solo, entro un minuto."
-    : "Il Mac risponde sulla stessa Wi-Fi, con TaskETA > Impostazioni > iPhone acceso.", 10.5, { color: TERTIARY, lines: 3 })
+  text(w, code ? T("TaskETA on the Mac puts the script back in iCloud Drive by itself, within a minute.",
+    "TaskETA sul Mac rimette lo script in iCloud Drive da solo, entro un minuto.")
+    : T("The Mac answers on the same Wi-Fi, with TaskETA > Settings > iPhone on.",
+      "Il Mac risponde sulla stessa Wi-Fi, con TaskETA > Impostazioni > iPhone acceso."), 10.5, { color: TERTIARY, lines: 3 })
 }
 
 function background(w, online) {
@@ -542,7 +567,7 @@ const LAYOUT = {
     const list = urgent(d)
     const t = list[0]
     const top = hrow(w, 5)
-    if (!online) text(top, "fuori rete dalle " + hhmm(d.at), 10.5, { weight: "semibold", color: SECONDARY })
+    if (!online) text(top, T("offline since ", "fuori rete dalle ") + hhmm(d.at), 10.5, { weight: "semibold", color: SECONDARY })
     else if (t) badge(top, t, 11)
     else text(top, "Claude Code", 11, { weight: "semibold", color: SECONDARY })
     top.addSpacer()
@@ -581,7 +606,7 @@ const LAYOUT = {
       compactRow(w, t, d, online, width)
     })
     w.addSpacer()
-    if (!online) text(w, "Mac fuori rete dalle " + hhmm(d.at) + ": dati di allora", 10.5, { color: TERTIARY })
+    if (!online) text(w, T("Mac offline since ", "Mac fuori rete dalle ") + hhmm(d.at) + T(": data from then", ": dati di allora"), 10.5, { color: TERTIARY })
     else if (list.length > room) text(w, restText(list.slice(room)), 10.5, { color: TERTIARY })
   },
 
@@ -611,14 +636,14 @@ const LAYOUT = {
     w.addAccessoryWidgetBackground = true
     const t = d && online ? urgent(d)[0] : null
     let frac = 0, big, small
-    if (!d || !online) [big, small] = ["–", "fuori rete"]
-    else if (t && t.state === "waiting") [big, small] = ["✋", "ti aspetta"]
+    if (!d || !online) [big, small] = ["–", T("offline", "fuori rete")]
+    else if (t && t.state === "waiting") [big, small] = ["✋", T("needs you", "ti aspetta")]
     else if (t && live(t)) {
       frac = t.estimate ? t.elapsed / t.estimate : 0
       big = Math.floor(t.elapsed / 60) + "m"
-      small = t.estimate ? "su " + Math.max(1, Math.round(t.estimate / 60)) + "m" : "in corso"
-    } else if (t) [big, small] = [String(d.done || 0), d.done === 1 ? "fatto" : "fatti"]
-    else [big, small] = ["0", "in corso"]
+      small = t.estimate ? T("of ", "su ") + Math.max(1, Math.round(t.estimate / 60)) + "m" : T("running", "in corso")
+    } else if (t) [big, small] = [String(d.done || 0), T("done", d.done === 1 ? "fatto" : "fatti")]
+    else [big, small] = ["0", T("running", "in corso")]
     w.backgroundImage = ring(frac, 76, 6)
     w.addSpacer()
     text(w, big, 17, { weight: "bold", color: WHITE, scale: 0.6 }).centerAlignText()
@@ -632,7 +657,8 @@ const LAYOUT = {
     const t = d && urgent(d)[0]
     if (!d || !t) {
       text(w, "Claude Code", 13, { ...white, weight: "semibold" })
-      text(w, !d ? problem : online ? "Nessuna sessione nell'ultima ora" : "Mac fuori rete", 12, { ...white, alpha: 0.85, lines: 2 })
+      text(w, !d ? problem : online ? T("No sessions in the last hour", "Nessuna sessione nell'ultima ora") : T("Mac offline", "Mac fuori rete"),
+        12, { ...white, alpha: 0.85, lines: 2 })
       return
     }
     const top = w.addStack()
@@ -652,14 +678,14 @@ const LAYOUT = {
       top.addSpacer()
     }
     // What it is against the estimate first, the folder after: a long folder name gets cut, not that.
-    const state = t.state === "waiting" ? "ti aspetta"
-      : live(t) ? (t.estimate ? "stima " + approx(t.estimate) : "senza stima")
-      : t.state === "done" ? "fatto" : "fermo"
+    const state = t.state === "waiting" ? T("needs you", "ti aspetta")
+      : live(t) ? (t.estimate ? T("est. ", "stima ") + approx(t.estimate) : T("no estimate", "senza stima"))
+      : t.state === "done" ? T("done", "fatto") : T("stalled", "fermo")
     const others = (d.tasks || []).length - 1
     text(w, state + ", " + t.folder + (others > 0 ? ", +" + others : ""), 12, { ...white, alpha: 0.85 })
     w.addSpacer(3)
     const note = noteOf(t)
-    if (!online) text(w, "fuori rete, dato delle " + hhmm(d.at), 11, { ...white, alpha: 0.6 })
+    if (!online) text(w, T("offline, data from ", "fuori rete, dato delle ") + hhmm(d.at), 11, { ...white, alpha: 0.6 })
     else if (note && (t.state === "waiting" || (over(t) && live(t)) || t.state === "done")) {
       text(w, note, 11, { ...white, weight: "semibold", alpha: t.state === "done" ? 0.75 : 1 })
     } else if (t.estimate) {
@@ -672,12 +698,12 @@ const LAYOUT = {
   accessoryInline(w, d, online, problem) {
     let s
     const t = d && online ? urgent(d)[0] : null
-    if (!d) s = "TaskETA, " + String(problem || "Mac fuori rete").toLowerCase()
-    else if (!online) s = "TaskETA, Mac fuori rete"
-    else if (!t) s = "Nessuna sessione nell'ultima ora"
-    else if (t.state === "waiting") s = t.folder + " ti aspetta"
-    else if (live(t)) s = clock(t.elapsed) + (t.estimate ? " su " + approx(t.estimate) : "") + ", " + t.folder
-    else s = (t.state === "done" ? "Fatto in " : "Fermo, ") + clock(t.elapsed) + ", " + t.folder
+    if (!d) s = "TaskETA, " + String(problem || T("Mac offline", "Mac fuori rete")).toLowerCase()
+    else if (!online) s = T("TaskETA, Mac offline", "TaskETA, Mac fuori rete")
+    else if (!t) s = T("No sessions in the last hour", "Nessuna sessione nell'ultima ora")
+    else if (t.state === "waiting") s = t.folder + T(" needs you", " ti aspetta")
+    else if (live(t)) s = clock(t.elapsed) + (t.estimate ? T(" of ", " su ") + approx(t.estimate) : "") + ", " + t.folder
+    else s = (t.state === "done" ? T("Done in ", "Fatto in ") : T("Stalled, ", "Fermo, ")) + clock(t.elapsed) + ", " + t.folder
     w.addText(s)
   },
 }
@@ -708,25 +734,26 @@ async function main() {
   }
   // In the app: a preview of each size, and whether the Mac answers.
   const sizes = [
-    ["Home piccolo", "small", "presentSmall"],
-    ["Home medio", "medium", "presentMedium"],
-    ["Home grande", "large", "presentLarge"],
-    ["Blocco schermo rotondo", "accessoryCircular", "presentAccessoryCircular"],
-    ["Blocco schermo rettangolare", "accessoryRectangular", "presentAccessoryRectangular"],
-    ["Blocco schermo in riga", "accessoryInline", "presentAccessoryInline"],
+    [T("Home small", "Home piccolo"), "small", "presentSmall"],
+    [T("Home medium", "Home medio"), "medium", "presentMedium"],
+    [T("Home large", "Home grande"), "large", "presentLarge"],
+    [T("Lock screen round", "Blocco schermo rotondo"), "accessoryCircular", "presentAccessoryCircular"],
+    [T("Lock screen rectangular", "Blocco schermo rettangolare"), "accessoryRectangular", "presentAccessoryRectangular"],
+    [T("Lock screen inline", "Blocco schermo in riga"), "accessoryInline", "presentAccessoryInline"],
   ]
   const alert = new Alert()
   alert.title = "TaskETA"
-  alert.message = online ? "Collegato a " + data.mac + "."
-    : problem + "." + "\n\nIndirizzo: " + MAC + (detail ? "\nErrore: " + detail : "")
+  alert.message = online ? T("Connected to ", "Collegato a ") + data.mac + "."
+    : problem + "." + T("\n\nAddress: ", "\n\nIndirizzo: ") + MAC + (detail ? T("\nError: ", "\nErrore: ") + detail : "")
   const won = wonOf(data)
   const hints = hintsOf(data)
   const styles = ["fairway", "notte", "oro"]
-  alert.message += "\n\nStili: " + styles.map((id) => THEMES[id].name + (won.includes(id) ? " ✓ (sceglilo sul Mac: Analytics, «Stili iPhone»)"
+  alert.message += T("\n\nStyles: ", "\n\nStili: ") + styles.map((id) => THEMES[id].name + (won.includes(id)
+    ? T(" ✓ (pick it on the Mac: Analytics, “iPhone styles”)", " ✓ (sceglilo sul Mac: Analytics, «Stili iPhone»)")
     : " 🔒 " + (hints[id] || ""))).join("; ") + "."
   for (const [label] of sizes) alert.addAction(label)
-  for (const id of styles) alert.addAction("Stile " + THEMES[id].name + (won.includes(id) ? "" : " 🔒") + ", Home medio")
-  alert.addCancelAction("Chiudi")
+  for (const id of styles) alert.addAction(T("Style ", "Stile ") + THEMES[id].name + (won.includes(id) ? "" : " 🔒") + T(", Home medium", ", Home medio"))
+  alert.addCancelAction(T("Close", "Chiudi"))
   const pick = await alert.presentSheet()
   if (pick >= 0 && pick < sizes.length) {
     const [, family, present] = sizes[pick]
@@ -744,11 +771,11 @@ async function main() {
 try {
   await main()
 } catch (e) {
-  const what = ((e && e.message) || String(e)) + (e && e.line ? " (riga " + e.line + ")" : "")
+  const what = ((e && e.message) || String(e)) + (e && e.line ? T(" (line ", " (riga ") + e.line + ")" : "")
   if (config.runsInWidget || config.runsInAccessoryWidget) {
     const w = new ListWidget()
     w.backgroundColor = Color.dynamic(Color.white(), new Color("#1C1C1E"))
-    const title = w.addText("TaskETA: errore nello script")
+    const title = w.addText(T("TaskETA: script error", "TaskETA: errore nello script"))
     title.font = Font.boldSystemFont(13)
     title.textColor = new Color("#F0386B")
     const detail = w.addText(what)
@@ -758,7 +785,7 @@ try {
     Script.setWidget(w)
   } else {
     const alert = new Alert()
-    alert.title = "TaskETA: errore nello script"
+    alert.title = T("TaskETA: script error", "TaskETA: errore nello script")
     alert.message = what
     alert.addAction("OK")
     await alert.present()

@@ -62,9 +62,11 @@ class Pickaxe(unittest.TestCase):
         self.tmp = tempfile.mkdtemp()
         self.old = task_eta.MINE_FILE
         task_eta.MINE_FILE = os.path.join(self.tmp, "miniera.json")
+        self.old_lang, task_eta._lang = task_eta._lang, "it"   # these read the Italian words (test_language: English)
 
     def tearDown(self):
         task_eta.MINE_FILE = self.old
+        task_eta._lang = self.old_lang
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_starts_in_wood_and_waits_for_a_yes(self):
@@ -74,7 +76,7 @@ class Pickaxe(unittest.TestCase):
         self.assertEqual((nxt[0], earned, state["pronto"]), ("pietra", True, "pietra"))
         self.assertEqual(task_eta.mine_state()["piccone"], "legno")                 # not taken by itself
         line = task_eta.mine_block_line()
-        self.assertIn("piccone di pietra", line)
+        self.assertIn("stone pickaxe", line)                # the line is for Claude: English
         self.assertIn("piccone su", line)
         self.assertIn("prendi il piccone", line)          # asked for by name, never a bare yes
         self.assertIn("never counts", line)

@@ -88,4 +88,4 @@ Sotto la mappa c'è il contatto: «Per gli easter egg scrivi su Telegram a @yako
 - Edifici: Urbe Hub (il motore), club house (come si gioca), bacheca (i poteri), tabellone (dove sei), prato, ghiaccio e biliardo (i campi), lavori in corso (cosa resta).
 - In movimento: il monopattino che fa il percorso, la bandiera della buca di adesso, la pallina sul vialetto.
 - Bocciata la prima versione: 9 schede in fila. «Più dinamica e più corta.»
-- Pubblicata su https://claude.ai/artifact/85USnJRh2AFX1C3TV6yv3Y, sorgente in `tasketa-gioco/templates/il-campo.html`.
+- Pubblicata su `<link dell'artifact privato, nella skill installata>`, sorgente in `tasketa-gioco/templates/il-campo.html`.

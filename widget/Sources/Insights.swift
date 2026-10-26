@@ -58,9 +58,13 @@ struct InsightsWidget: View {
     @State private var open = false
 
     var body: some View {
-        WidgetChrome(role: .plate, title: "Analisi della settimana",
-                     subtitle: insights.map { [$0.period, "\($0.items.count) punti, da un analista che vede solo i numeri"]
-                         .compactMap { $0 }.joined(separator: ", ") } ?? "ogni lunedì mattina") {
+        WidgetChrome(role: .plate, title: L("Weekly analysis", "Analisi della settimana"),
+                     subtitle: insights.map { ins -> String in
+                         let n = ins.items.count
+                         return [ins.period, L("\(n) point\(n == 1 ? "" : "s"), from an analyst who sees only the numbers",
+                                               "\(n) punti, da un analista che vede solo i numeri")]
+                             .compactMap { $0 }.joined(separator: ", ")
+                     } ?? L("every Monday morning", "ogni lunedì mattina")) {
             if let ins = insights {
                 // An icon, not a button: the pointer on it opens the analysis at once (a click too).
                 Image(systemName: "text.magnifyingglass")
@@ -74,8 +78,8 @@ struct InsightsWidget: View {
                         inside ? NSCursor.pointingHand.push() : NSCursor.pop()
                     }
                     .onTapGesture { open = true }
-                    .help("Leggi l'analisi")
-                    .accessibilityLabel("Leggi l'analisi")
+                    .help(L("Read the analysis", "Leggi l'analisi"))
+                    .accessibilityLabel(L("Read the analysis", "Leggi l'analisi"))
                     .accessibilityAddTraits(.isButton)
                     .popover(isPresented: $open, arrowEdge: .bottom) { InsightsDetail(insights: ins) }
             }
@@ -94,7 +98,8 @@ struct InsightsWidget: View {
                     }
                 }
             } else {
-                Text("La prima analisi arriva lunedì mattina: un agente esterno legge solo i numeri della settimana (niente prompt, niente file) e scrive cosa vede.")
+                Text(L("The first analysis arrives on Monday morning: an outside agent reads only the week's numbers (no prompts, no files) and writes what it sees.",
+                       "La prima analisi arriva lunedì mattina: un agente esterno legge solo i numeri della settimana (niente prompt, niente file) e scrive cosa vede."))
                     .font(.system(size: 12)).foregroundStyle(.secondary)
             }
         }

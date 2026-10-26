@@ -103,13 +103,13 @@ struct GolfRules: Equatable {
     }
 
     /// What the board says while playing: the course in a word, and the club.
-    var label: String { strongClub ? "\(GolfRules.short(field)) · mazza forte" : GolfRules.short(field) }
+    var label: String { strongClub ? "\(GolfRules.short(field)) · " + L("power club", "mazza forte") : GolfRules.short(field) }
 
     static func short(_ field: CampoMinigolf) -> String {
         switch field {
-        case .prato: return "Prato"
-        case .ghiaccio: return "Ghiaccio"
-        case .biliardo: return "Biliardo"
+        case .prato: return L("Lawn", "Prato")
+        case .ghiaccio: return L("Ice", "Ghiaccio")
+        case .biliardo: return L("Billiards", "Biliardo")
         }
     }
 
@@ -369,32 +369,49 @@ enum GolfDay: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .classico: return "Giorno classico"
-        case .arcobaleno: return "Pallina arcobaleno"
-        case .vento: return "Giorno di vento"
-        case .calamita: return "Buca calamita"
-        case .bucaXXL: return "Buca XXL"
-        case .contrario: return "Fionda al contrario"
-        case .caddie: return "Mira del caddie"
-        case .portali: return "Giorno dei portali"
-        case .pacman: return "Giorno Pac-Man"
-        case .timida: return "Buca timida"
+        case .classico: return L("Classic day", "Giorno classico")
+        case .arcobaleno: return L("Rainbow ball", "Pallina arcobaleno")
+        case .vento: return L("Windy day", "Giorno di vento")
+        case .calamita: return L("Magnet hole", "Buca calamita")
+        case .bucaXXL: return L("XXL hole", "Buca XXL")
+        case .contrario: return L("Reverse slingshot", "Fionda al contrario")
+        case .caddie: return L("Caddie's aim", "Mira del caddie")
+        case .portali: return L("Portals day", "Giorno dei portali")
+        case .pacman: return L("Pac-Man day", "Giorno Pac-Man")
+        case .timida: return L("Shy hole", "Buca timida")
+        }
+    }
+
+    /// The title in the middle of a sentence ("Today: windy day, …"): lowercased, except the English
+    /// Pac-Man and XXL, which keep their capitals.
+    var titleInSentence: String {
+        switch (Loc.lang, self) {
+        case (.en, .pacman), (.en, .bucaXXL): return title
+        default: return title.lowercased()
         }
     }
 
     /// What it does, in a few words (the wind with its arrow).
     func how(_ date: Date = Date()) -> String {
         switch self {
-        case .classico: return "il minigolf di sempre, niente sorprese"
-        case .arcobaleno: return "la pallina cambia colore, saltella, lascia la scia e rimbalza di più"
-        case .vento: return "il vento soffia verso \(GolfDay.wind(date).arrow) e curva i tiri"
-        case .calamita: return "la buca attira la pallina che le passa vicino"
-        case .bucaXXL: return "la buca è più grande del solito"
-        case .contrario: return "la pallina parte verso dove tiri, non dalla parte opposta"
-        case .caddie: return "mentre tiri vedi dove va la pallina, fino al secondo rimbalzo"
-        case .portali: return "due portali: la pallina entra in uno ed esce dall'altro, con la stessa spinta"
-        case .pacman: return "i lati sono aperti: la pallina esce da una parte e rientra dall'altra"
-        case .timida: return "quando la pallina si avvicina, la buca fa un passo indietro (una volta per tiro)"
+        case .classico: return L("good old mini golf, no surprises", "il minigolf di sempre, niente sorprese")
+        case .arcobaleno: return L("the ball turns rainbow, hops, leaves a trail and bounces more",
+                                   "la pallina cambia colore, saltella, lascia la scia e rimbalza di più")
+        case .vento:
+            let arrow = GolfDay.wind(date).arrow
+            return L("the wind blows towards \(arrow) and curves your shots", "il vento soffia verso \(arrow) e curva i tiri")
+        case .calamita: return L("the hole pulls in the ball when it rolls close", "la buca attira la pallina che le passa vicino")
+        case .bucaXXL: return L("the hole is bigger than usual", "la buca è più grande del solito")
+        case .contrario: return L("the ball goes the way you pull, not the opposite way",
+                                  "la pallina parte verso dove tiri, non dalla parte opposta")
+        case .caddie: return L("while you aim you see where the ball goes, up to the second bounce",
+                               "mentre tiri vedi dove va la pallina, fino al secondo rimbalzo")
+        case .portali: return L("two portals: the ball goes into one and out of the other, just as fast",
+                                "due portali: la pallina entra in uno ed esce dall'altro, con la stessa spinta")
+        case .pacman: return L("the sides are open: the ball goes out one side and comes back in the other",
+                               "i lati sono aperti: la pallina esce da una parte e rientra dall'altra")
+        case .timida: return L("when the ball comes near, the hole takes a step back (once a shot)",
+                               "quando la pallina si avvicina, la buca fa un passo indietro (una volta per tiro)")
         }
     }
 
@@ -732,6 +749,19 @@ enum GolfRulesTest {
                 && CGRect(origin: .zero, size: size).insetBy(dx: 20, dy: 20).contains(s) } ?? false, "ball start: \(String(describing: start))")
         }
         check(lawn.ballStart(size: CGSize(width: 30, height: 30), hole: hole, using: &random) == nil, "no room for the ball")
+
+        // The words on the board and in the day's line, in each language.
+        let iceClub = GolfRules(field: .ghiaccio, strongClub: true)
+        Loc.testing(.it) {
+            check(iceClub.label == "Ghiaccio · mazza forte" && lawn.label == "Prato" && GolfDay.timida.title == "Buca timida"
+                  && GolfDay.pacman.titleInSentence == "giorno pac-man"
+                  && GolfDay.bucaXXL.how() == "la buca è più grande del solito", "board words (it): \(iceClub.label)")
+        }
+        Loc.testing(.en) {
+            check(iceClub.label == "Ice · power club" && pool.label == "Billiards" && GolfDay.timida.title == "Shy hole"
+                  && GolfDay.pacman.titleInSentence == "Pac-Man day" && GolfDay.vento.titleInSentence == "windy day"
+                  && GolfDay.vento.how(today).hasPrefix("the wind blows towards \(GolfDay.wind(today).arrow)"), "board words (en): \(iceClub.label)")
+        }
         return out + GolfTraceTest.failures()
     }
 

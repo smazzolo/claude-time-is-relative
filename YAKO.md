@@ -2,10 +2,13 @@
 
 La versione di task-eta usata da Starcks: branch `starcks`, partita dal commit `2fa316e` dell'originale (24 ottobre 2026). Il motore delle stime è quello di Dino, toccato solo per renderlo più veloce (`task_eta.py`, `guess_category`). Tutto il resto riguarda il widget (`widget/`).
 
+Dalla v3 si chiama anche **Yako's Mode**: la panoramica in inglese, per Dino e per chi lo trova pubblico, è in [YAKOS-MODE.md](YAKOS-MODE.md).
+
 ## Versioni
 
 | Tag | Cosa porta |
 |---|---|
+| `yako-v3` | **Yako's Mode.** L'inglese è la lingua di base, l'italiano la seconda: si sceglie in Impostazioni (Language / Lingua: Sistema, English, Italiano) e cambia al volo, senza riavviare. Seguono la lingua la barra dei menu, la lista, il pannello, la dashboard con i suoi widget, le impostazioni, gli avvisi, la Touch Bar, le feste, la miniera, il minigolf, il campo, il widget dell'iPhone e, nell'hook, la fine della riga `elapsed` («· Smeraldo» / «· Emerald») e `task_eta.py piccone`. Le ultime due modifiche di Dino (link nel README, flag del portachiavi nel render dei docs). Il pulsante della Touch Bar torna da solo dopo lo stop, lo sblocco o un cambio utente. Pronto per essere pubblico: niente nomi di clienti o percorsi personali, e un test che li blocca. Panoramica in inglese in `YAKOS-MODE.md` |
 | `yako-v2.9` | La miniera: la settimana al posto degli ultimi 16 colpi (e Claude vede la sua), l'oggetto trovato cade nella riga e raccoglierlo chiude la riga, le piramidi del faro crescono sempre e quelle finite vanno sull'orizzonte. Il minigolf: la striscia ha la sua riga, sponde esatte nelle buche 10-18, John Cena si può zittire, una vera mappa di calore dei tiri, un giorno diverso ogni giorno (vento, calamita, portali, Pac-Man, buca timida…) e la mira con i rimbalzi. Il campo: il monopattino si ferma lungo la buca in gioco. La tendina si chiude quando il puntatore se ne va, il doppio clic apre la dashboard |
 | `yako-v2.8.1` | Avvisi con una ✕ per chiuderli e uno solo per sessione. La miniera, seconda passata: il livello è il piccone (legno, pietra, ferro, oro, diamante) e Claude si valuta da solo, scrive cosa ha trovato a fine risposta e chiede l'upgrade quando è pronto; un'insegna sotto ogni oggetto; «Come si fa un diamante» con i tuoi numeri; il perché di ogni colpo; il tocco di velluto; il filone; Herobrine |
 | `yako-v2.8` | La miniera in stile Minecraft è il mood di partenza: dieci oggetti, cinque buoni dal diamante (stima entro il 5%) al carbone e cinque negativi dalla ragnatela alla carne marcia, blocchi da 9 diamanti al posto dei punti, ultimi 16 colpi e da che parte sbagliano le stime, il Faro di Surry acceso da una settimana all'80% di stime buone. Il minerale trovato compare a fine task nella riga, nella barra dei menu e nella Touch Bar. Minigolf resta come mood extra. Il minigolf: ostacoli, giro del giorno da 18 buche, tiri leggeri, palla ripresa mentre rallenta, striscia da spostare o nascondere, card nuova nello stile del campo. Il pallino: le sorprese tornano a ogni raffica |
@@ -21,7 +24,7 @@ La versione di task-eta usata da Starcks: branch `starcks`, partita dal commit `
 
 ## Pannello e tendina
 
-- In italiano: "in corso", "ti aspetta", "fatto", "stima", "reale".
+- In inglese o in italiano (v3, vedi «Lingua»): "running" / "in corso", "needs you" / "ti aspetta", "done" / "fatto", "est." / "stima", "actual" / "reale".
 - Una riga per sessione. Le richieste precedenti si aprono con un clic e sono unite da una linea.
 - Lo sforamento è scritto chiaro ("+10 min oltre la stima (×6)", su una pillola leggibile) e la parte della barra oltre la stima ha righe diagonali.
 - Le barre sono sfumate, con un riflesso in alto. I trattini della stima non tagliano il testo.
@@ -31,6 +34,15 @@ La versione di task-eta usata da Starcks: branch `starcks`, partita dal commit `
 - Il clic sul titolo di una riga apre la chat nell'app Claude (`claude://code/continue?session=local_…`).
 - "fatto" toglie dalla lista una sessione finita, con un suono.
 - La tendina si apre anche lasciando il puntatore sul simbolo nella barra dei menu e scorre. Comunque si sia aperta, anche con un clic, si richiude un secondo dopo che il puntatore se ne va; non mentre tieni premuto il tasto o è aperto un suo menu. Lascia il posto alla dashboard e alle impostazioni.
+
+## Lingua (v3)
+
+- **Inglese di base, italiano come seconda lingua.** In Impostazioni, in cima: «Language / Lingua» (scritto in tutte e due, così lo trova chiunque) con Sistema, English e Italiano. Sistema segue la prima lingua del Mac, e se non è l'italiano va in inglese. Le installazioni nuove partono da Sistema.
+- **Al volo:** cambiando lingua si ridisegnano lista, pannello, dashboard, impostazioni, menu dell'app, barra dei menu, Touch Bar e la mappa del campo; il widget dell'iPhone la prende al giro dopo (lo script in iCloud si riscrive quando cambia, entro un minuto).
+- **Condivisa con l'hook:** la scelta sta in `~/.claude/task-eta/language.json` (`{"choice": "it", "language": "it"}`, con la lingua già risolta, così l'hook non chiede niente a macOS). La legge la fine della riga `elapsed` («· Smeraldo» o «· Emerald», e il piccone pronto) e `task_eta.py piccone`. Le righe del blocco `[task-eta]` scritte per Claude restano in inglese; cambia solo la frase da dire («prendi il piccone» / "take the pickaxe"). Da Terminale: `task_eta.py language it` (o `en`, `system`); l'app se ne accorge in pochi secondi.
+- **Sul Mac di Nick è impostato l'italiano**: per lui non cambia niente finché non sceglie altro.
+- **Come funziona:** ogni testo nel codice è `L("English", "Italiano")` (`Loc.swift`), con plurali e generi decisi nel codice per ciascuna lingua. Per una terza lingua: un `case` in `Lang` e, in `L()`, le sue parole cercate per il testo inglese, che `LText` tiene come modello (`"{1} running"`), per esempio da un file JSON nelle risorse dell'app. Non c'è ancora: oggi le lingue sono due. I nomi di Minecraft in inglese sono quelli ufficiali (Diamond, Emerald, Gold Ingot…, Wooden Pickaxe…), il Faro di Surry è Surry's Beacon.
+- `TASKETA_LANG=en` o `it` fa una corsa dell'app (o un'anteprima) in quella lingua senza toccare la scelta.
 
 ## Barra dei menu
 
@@ -123,6 +135,7 @@ Progettata da un revisore esterno (un agente senza il contesto della chat) e poi
   - oltre 4 sessioni la fila scorre di lato (v2.7): "+N ›" porta alle altre, "‹" torna all'inizio;
   - il giro contro il par ("Giro 6, buca 2/18, +1"): un tocco apre la dashboard.
 - Senza sessioni: "Nessuna sessione nell'ultima ora" e «Apri Claude».
+- **Torna sempre** (v3; Nick: «molto spesso la touch bar non si vede»): la Control Strip dimentica i pulsanti delle app quando riparte, dopo lo stop, il blocco dello schermo, la finestra di login o un cambio utente. L'app rimette il pulsante al risveglio del Mac e degli schermi, allo sblocco e al ritorno nella sessione (subito e di nuovo dopo 3 secondi), e ridice alla Control Strip che c'è a ogni cambio di app e ogni 20 secondi. In più, ogni secondo guarda se il pulsante sta ancora in una finestra della Touch Bar: se ne resta fuori per 5 secondi (e il pannello pieno è chiuso) lo rimette, al massimo ogni 30 secondi. Sono controlli da niente, nessun lavoro in più a riposo. Da provare: blocca lo schermo (⌃⌘Q), sblocca e guarda se il pulsante c'è; poi lo stesso dopo uno stop.
 - Usa le chiamate private di DFRFoundation (come MTMR e Pock): su un Mac senza Touch Bar non fanno niente. Si spegne in Impostazioni > Dove vederli. `TaskETA --touchbar-snapshot file.png` la disegna con i task di prova.
 
 ## Gemme delle stime (v2.5)
@@ -312,6 +325,7 @@ Per installarla, chiudi la TaskETA in esecuzione, copia `widget/build/TaskETA.ap
 **Anteprime**, con `TaskETA.app/Contents/MacOS/TaskETA`:
 - `--snapshot file.png [--dark]` disegna il pannello. Con `--demo` usa task di esempio; con `--celebrate` mostra le quattro animazioni; con `--burst` i 69 pallini; con `--compact` il pannello corto; con `--holeinone N` la festa di una buca con N sponde; con `--dino S` il dinosauro dopo S secondi (2 per "Coming soon", 4 per il retro del cartello).
 - `--dashboard-snapshot file.png [--dark]` disegna la dashboard con l'indice vero.
+- Con `TASKETA_LANG=en` o `TASKETA_LANG=it` davanti, le anteprime escono in quella lingua.
 - `--cheer N` fa sentire l'esultanza di una buca con N sponde (0–3).
 - `--touchbar-snapshot file.png` disegna la Touch Bar; `--touchbar-demo` fa girare gli stati sulla Touch Bar vera dell'app aperta per un minuto.
 - `--course-report` dice a che buca sei nel campo, con ogni prova e il suo perché.
@@ -326,7 +340,7 @@ Per installarla, chiudi la TaskETA in esecuzione, copia `widget/build/TaskETA.ap
 - `TASKETA_DEBUG_FIELD=ghiaccio` (o `biliardo`): il minigolf su quel campo, senza averlo vinto.
 - `TASKETA_DEBUG_COMBO=N`: il gioco libero come con N hole in one di fila (gli ostacoli da 5).
 - `TASKETA_DEBUG_HOLE=N`: ogni partita è la buca N del giro del giorno, senza scriverla.
-- `TASKETA_DEBUG_DASH=inventory`, `guide`, `styles` o `faro-oro`: la card della miniera con quel pannello aperto, o il faro su quel minerale.
+- `TASKETA_DEBUG_DASH=…` (separati da virgole) per `--dashboard-snapshot`: `edit`, `all` (anche i widget nascosti), `min`/`max`, `demo`, `halfway`, `editors`, `cards` (le card del gioco intere sotto la griglia), `faro-oro` (il faro su quel minerale), `faro-x10`.
 - `TASKETA_DEBUG_DIR=cartella`: scrive lo stato e le catture lì, 4 volte al secondo.
 
 ## Fuori dal repo

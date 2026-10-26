@@ -30,12 +30,15 @@ enum Golf {
     }
 
     /// "+200 punti", "−100 punti".
-    static func points(_ n: Int) -> String { n < 0 ? "−\(-n) punti" : "+\(n) punti" }
+    static func points(_ n: Int) -> String {
+        L(n < 0 ? "−\(-n) points" : "+\(n) points", n < 0 ? "−\(-n) punti" : "+\(n) punti")
+    }
 
     /// "1 sponda", "3 sponde"; on the back nine "1 sponda esatta", "3 sponde esatte".
     static func cushions(_ n: Int, exact: Bool = false) -> String {
-        if n == 0 { return exact ? "nessuna sponda, dritta" : "nessuna sponda" }
-        return n == 1 ? "1 sponda" + (exact ? " esatta" : "") : "\(n) sponde" + (exact ? " esatte" : "")
+        if n == 0 { return exact ? L("no cushions, straight", "nessuna sponda, dritta") : L("no cushions", "nessuna sponda") }
+        if n == 1 { return L(exact ? "exactly 1 cushion" : "1 cushion", "1 sponda" + (exact ? " esatta" : "")) }
+        return L(exact ? "exactly \(n) cushions" : "\(n) cushions", "\(n) sponde" + (exact ? " esatte" : ""))
     }
 
     /// Distance from point p to the segment a-b.
@@ -491,8 +494,10 @@ struct GolfBoard: Equatable {
     var record = 0
     var streak = 0
     var combo = 0
-    var challenge = GolfChallenge.of().text
+    var today = GolfChallenge.of()
     var challengeDone = false
+    /// The challenge's words, in the language of the moment.
+    var challenge: String { today.text }
 
     init() {}
 
@@ -500,7 +505,7 @@ struct GolfBoard: Equatable {
         record = stats.bestCushions
         streak = stats.streak
         combo = GolfRules.debugCombo ?? stats.combo
-        challenge = GolfChallenge.of().text
+        today = GolfChallenge.of()
         challengeDone = stats.challengeDoneToday
     }
 }
@@ -566,7 +571,7 @@ struct GolfBoardSlot: View {
     }
 
     private var challengeText: String {
-        game.board.challengeDone ? "📅 sfida vinta" : "📅 \(game.board.challenge)"
+        game.board.challengeDone ? L("📅 challenge won", "📅 sfida vinta") : "📅 \(game.board.challenge)"
     }
 
     /// 0: all of it; 1: without the challenge; 2: short, without the record (or, in the round, the
@@ -588,53 +593,69 @@ struct GolfBoardSlot: View {
                     .underline(true, color: Color.secondary.opacity(0.4)).lineLimit(1).fixedSize(horizontal: whole, vertical: false)
             }
             .buttonStyle(.plain)
-            .help("Il campo della prossima partita: un clic per cambiarlo, tra quelli aperti dalle buche fatte")
+            .help(L("The next game's course: click to switch, among those opened by the holes you've made",
+                    "Il campo della prossima partita: un clic per cambiarlo, tra quelli aperti dalle buche fatte"))
             .reportsClickFrame() // in the panel, the clicks reach only the frames reported
             if let playing = game.roundHole {
                 // The round of the day first: the hole and its cushions.
-                Text(short ? shortHole(playing) : "⛳ Buca \(playing.hole)/\(GolfRound.holes) · \(Golf.cushions(game.rules.cushionsAsked, exact: playing.exact))"
-                     + (playing.exact ? ", o −\(GolfRound.pointsPerCushionOff) a sponda" : ""))
+                Text(short ? shortHole(playing) : longHole(playing))
                     .lineLimit(1).fixedSize(horizontal: whole, vertical: false).layoutPriority(1)
-                    .help("Il giro del giorno: 18 buche. Fino alla 9 la buca entra solo con almeno quelle sponde nel tiro. Dalla 6 ostacoli e palla a caso. Dalla 10 la palla entra sempre, ma le sponde vanno fatte esatte: ogni sponda in più o in meno vale −50 punti. Domani un giro nuovo")
-                if !short { Text("🔥 \(game.board.streak) di fila").lineLimit(1) }
+                    .help(L("The round of the day: 18 holes. Up to hole 9 the ball drops only with at least those cushions in the shot. From hole 6, obstacles and the ball in a random spot. From hole 10 the ball always drops, but the cushions must be exact: each one more or less is −50 points. A new round tomorrow",
+                            "Il giro del giorno: 18 buche. Fino alla 9 la buca entra solo con almeno quelle sponde nel tiro. Dalla 6 ostacoli e palla a caso. Dalla 10 la palla entra sempre, ma le sponde vanno fatte esatte: ogni sponda in più o in meno vale −50 punti. Domani un giro nuovo"))
+                if !short { Text(inARow).lineLimit(1) }
             } else {
-                if !short { Text("🏆 \(game.board.record) sponde").fixedSize() }
+                if !short {
+                    Text(L(game.board.record == 1 ? "🏆 1 cushion" : "🏆 \(game.board.record) cushions", "🏆 \(game.board.record) sponde")).fixedSize()
+                }
                 // With the combo next to it, short, so the challenge keeps its room.
-                Text("🔥 \(game.board.streak) di fila" + (game.board.combo > 0 ? " · 🎯 \(game.board.combo)" : ""))
+                Text(inARow + (game.board.combo > 0 ? " · 🎯 \(game.board.combo)" : ""))
                     .lineLimit(1).fixedSize(horizontal: whole, vertical: false)
-                    .help(game.board.combo > 0 ? "🎯 La combo: hole in one di fila. A 5 arrivano gli ostacoli, poi uno in più a ogni hole in one, fino a 4" : "")
+                    .help(game.board.combo > 0 ? L("🎯 The combo: holes in one in a row. At 5 the obstacles come, then one more with each hole in one, up to 4",
+                                                   "🎯 La combo: hole in one di fila. A 5 arrivano gli ostacoli, poi uno in più a ogni hole in one, fino a 4") : "")
                 if level == 0 { Text(challengeText).fixedSize() }
             }
             boardMenu
         }
     }
 
+    /// "🔥 3 in a row".
+    private var inARow: String { L("🔥 \(game.board.streak) in a row", "🔥 \(game.board.streak) di fila") }
+
+    /// "⛳ Hole 12/18 · exactly 3 cushions, or −50 per cushion", "⛳ Hole 4/18 · 2 cushions".
+    private func longHole(_ playing: GolfRoundHole) -> String {
+        let what = Golf.cushions(game.rules.cushionsAsked, exact: playing.exact), off = GolfRound.pointsPerCushionOff
+        return L("⛳ Hole \(playing.hole)/\(GolfRound.holes) · \(what)", "⛳ Buca \(playing.hole)/\(GolfRound.holes) · \(what)")
+            + (playing.exact ? L(", or −\(off) per cushion", ", o −\(off) a sponda") : "")
+    }
+
     /// "⛳ 12/18 · 3 esatte", "⛳ 4/18 · 2 sponde", "⛳ 15/18 · dritta".
     private func shortHole(_ playing: GolfRoundHole) -> String {
         let n = game.rules.cushionsAsked
-        let what = playing.exact ? (n == 0 ? "dritta" : "\(n) \(n == 1 ? "esatta" : "esatte")") : Golf.cushions(n)
+        let what = playing.exact ? (n == 0 ? L("straight", "dritta") : L("\(n) exact", "\(n) \(n == 1 ? "esatta" : "esatte")")) : Golf.cushions(n)
         return "⛳ \(playing.hole)/\(GolfRound.holes) · \(what)"
     }
 
     /// The line's ⋯: to the top or the foot of the list, hidden, or back again; and the challenge.
     private var boardMenu: some View {
         Menu {
-            Text("\(game.rules.day.emoji) Oggi: \(game.rules.day.title.lowercased()), \(game.rules.day.how())")
-            Text(game.board.challengeDone ? "📅 Sfida del giorno vinta" : "📅 Sfida del giorno: \(game.board.challenge)")
+            let day = game.rules.day
+            Text(L("\(day.emoji) Today: \(day.titleInSentence), \(day.how())", "\(day.emoji) Oggi: \(day.titleInSentence), \(day.how())"))
+            Text(game.board.challengeDone ? L("📅 Challenge of the day won", "📅 Sfida del giorno vinta")
+                 : L("📅 Challenge of the day: \(game.board.challenge)", "📅 Sfida del giorno: \(game.board.challenge)"))
             Divider()
-            Toggle("Mira con i rimbalzi, tutti i giorni", isOn: $aimBounces)
+            Toggle(L("Aim with the bounces, every day", "Mira con i rimbalzi, tutti i giorni"), isOn: $aimBounces)
             Divider()
             switch boardPlace {
             case "alto":
-                Button("Sposta in basso") { boardPlace = "basso" }
+                Button(L("Move to the bottom", "Sposta in basso")) { boardPlace = "basso" }
             case "via":
-                Button("Mostra in basso") { boardPlace = "basso" }
-                Button("Mostra in alto") { boardPlace = "alto" }
+                Button(L("Show at the bottom", "Mostra in basso")) { boardPlace = "basso" }
+                Button(L("Show at the top", "Mostra in alto")) { boardPlace = "alto" }
             default:
-                Button("Sposta in alto") { boardPlace = "alto" }
+                Button(L("Move to the top", "Sposta in alto")) { boardPlace = "alto" }
             }
             if boardPlace != "via" {
-                Button("Nascondi (resta solo ⋯)") { boardPlace = "via" }
+                Button(L("Hide (only ⋯ stays)", "Nascondi (resta solo ⋯)")) { boardPlace = "via" }
             }
         } label: {
             Image(systemName: "ellipsis.circle").font(.system(size: 12, weight: .semibold))
@@ -642,7 +663,8 @@ struct GolfBoardSlot: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help(boardPlace == "via" ? "La striscia del minigolf è nascosta: un clic per riaverla" : "Sposta o nascondi questa striscia")
+        .help(boardPlace == "via" ? L("The mini golf strip is hidden: click to bring it back", "La striscia del minigolf è nascosta: un clic per riaverla")
+              : L("Move or hide this strip", "Sposta o nascondi questa striscia"))
         .reportsClickFrame()
     }
 
@@ -698,12 +720,12 @@ struct GolfLayer: View {
                             .onEnded { _ in game.release() })
                         .reportsClickFrame()
                         .position(ball.position)
-                        .help("Tira e lascia")
+                        .help(L("Pull and let go", "Tira e lascia"))
                 }
                 if game.canGoClassic, let ball = game.ball {
                     // Small and see-through, by the ball: the way out of a hole of the round.
                     Button { game.goClassic() } label: {
-                        Text("gioca classico")
+                        Text(L("play classic", "gioca classico"))
                             .font(.system(size: 10, weight: .semibold, design: .rounded))
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
@@ -713,13 +735,14 @@ struct GolfLayer: View {
                     .foregroundStyle(.secondary)
                     .opacity(classicHover ? 1 : 0.45)
                     .onHover { classicHover = $0 }
-                    .help("Quattro tiri a vuoto: con un clic questa partita diventa classica, senza sponde da fare e senza ostacoli. La buca del giro resta da fare")
+                    .help(L("Four missed shots: one click makes this a classic game, no cushions to make and no obstacles. The round's hole stays to be played",
+                            "Quattro tiri a vuoto: con un clic questa partita diventa classica, senza sponde da fare e senza ostacoli. La buca del giro resta da fare"))
                     .reportsClickFrame()
                     .position(x: min(max(ball.position.x, 40), geo.size.width - 40),
                               y: ball.position.y + 22 > geo.size.height - 8 ? ball.position.y - 22 : ball.position.y + 22)
                 }
                 if game.nearMissAt != nil, let hole = game.hole {
-                    Text("😱 Uuuh!")
+                    Text(L("😱 Ooh!", "😱 Uuuh!"))
                         .font(.system(size: 13, weight: .heavy, design: .rounded))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
@@ -729,7 +752,7 @@ struct GolfLayer: View {
                         .allowsHitTesting(false)
                 }
                 if game.shyAt != nil, let hole = game.hole {
-                    Text("🙈 Ops!")
+                    Text(L("🙈 Oops!", "🙈 Ops!"))
                         .font(.system(size: 13, weight: .heavy, design: .rounded))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
@@ -918,21 +941,22 @@ struct HoleInOne: View {
     private var details: [String] {
         guard let r = result else { return [] }
         var line = ["\(r.par)", Golf.points(r.record.points)]
-        if r.streak >= 2 { line.append("🔥 \(r.streak) di fila") }
+        if r.streak >= 2 { line.append(L("🔥 \(r.streak) in a row", "🔥 \(r.streak) di fila")) }
         var out = [line.joined(separator: "   ")]
-        if r.newCushionRecord { out.append("🏆 Nuovo record di sponde!") }
-        if r.challengeDone { out.append("📅 Sfida del giorno vinta!") }
+        if r.newCushionRecord { out.append(L("🏆 New cushion record!", "🏆 Nuovo record di sponde!")) }
+        if r.challengeDone { out.append(L("📅 Challenge of the day won!", "📅 Sfida del giorno vinta!")) }
         if let hole = r.roundHole, let card = r.round {
             if card.offBy(hole: hole) > 0, card.cushions.indices.contains(hole - 1) {
-                let instead = r.roundTarget == 0 ? "andare dritta" : Golf.cushions(r.roundTarget, exact: true)
-                out.append("⛳ \(Golf.cushions(card.cushions[hole - 1])) invece di \(instead): \(Golf.points(r.record.points))")
+                let instead = r.roundTarget == 0 ? L("going straight", "andare dritta") : Golf.cushions(r.roundTarget, exact: true)
+                let made = Golf.cushions(card.cushions[hole - 1]), points = Golf.points(r.record.points)
+                out.append(L("⛳ \(made) instead of \(instead): \(points)", "⛳ \(made) invece di \(instead): \(points)"))
             }
             out.append(roundNews(hole, card))
-            if r.combo >= 2 { out.append("🎯 Combo \(r.combo)") } // in the round the obstacles come from the hole
+            if r.combo >= 2 { out.append(L("🎯 Combo \(r.combo)", "🎯 Combo \(r.combo)")) } // in the round the obstacles come from the hole
         } else if r.combo >= 2 {
             out.append(comboNews(r.combo))
         } else if r.combo == 0, r.obstacles > 0 {
-            out.append("🧱 Combo rotta: via gli ostacoli")
+            out.append(L("🧱 Combo broken: obstacles gone", "🧱 Combo rotta: via gli ostacoli"))
         }
         return out
     }
@@ -940,20 +964,23 @@ struct HoleInOne: View {
     /// The round after a hole: what the next hole wants, or the round's score once the 18 are played.
     private func roundNews(_ hole: Int, _ card: GolfRoundCard) -> String {
         guard let next = card.nextHole else {
-            let par = card.overPar == 0 ? "in par" : card.overPar > 0 ? "+\(card.overPar) sul par" : "−\(-card.overPar) sul par"
-            return "🏁 Giro finito: \(card.holesMade) buche su \(GolfRound.holes), \(par)"
+            let over = card.overPar
+            let par = over == 0 ? L("even par", "in par") : over > 0 ? L("\(over) over par", "+\(over) sul par") : L("\(-over) under par", "−\(-over) sul par")
+            return L("🏁 Round over: \(card.holesMade) of \(GolfRound.holes) holes, \(par)", "🏁 Giro finito: \(card.holesMade) buche su \(GolfRound.holes), \(par)")
         }
         let need = card.needs.indices.contains(next - 1) ? card.needs[next - 1] : 0, exact = GolfRound.exact(hole: next)
-        let wants = need > 0 ? "la \(next) vuole \(Golf.cushions(need, exact: exact))"
-            : exact ? "la \(next) va dritta, senza sponde" : "la \(next) entra anche dritta"
-        return "⛳ Buca \(hole) di \(GolfRound.holes) · " + wants
+        let wants = need > 0 ? L("hole \(next) wants \(Golf.cushions(need, exact: exact))", "la \(next) vuole \(Golf.cushions(need, exact: exact))")
+            : exact ? L("hole \(next) goes straight, no cushions", "la \(next) va dritta, senza sponde")
+            : L("hole \(next) can go in straight", "la \(next) entra anche dritta")
+        return L("⛳ Hole \(hole) of \(GolfRound.holes) · \(wants)", "⛳ Buca \(hole) di \(GolfRound.holes) · " + wants)
     }
 
     /// The combo after a hole in one, and what it brings to the next game.
     private func comboNews(_ n: Int) -> String {
-        if n < 5 { return "🎯 Combo \(n) · a 5 arrivano gli ostacoli" }
-        if n == 5 { return "🎯 Combo 5 · arrivano gli ostacoli!" }
-        return GolfObstacle.count(combo: n) > GolfObstacle.count(combo: n - 1) ? "🎯 Combo \(n) · un ostacolo in più" : "🎯 Combo \(n)!"
+        if n < 5 { return L("🎯 Combo \(n) · obstacles come at 5", "🎯 Combo \(n) · a 5 arrivano gli ostacoli") }
+        if n == 5 { return L("🎯 Combo 5 · here come the obstacles!", "🎯 Combo 5 · arrivano gli ostacoli!") }
+        return GolfObstacle.count(combo: n) > GolfObstacle.count(combo: n - 1) ? L("🎯 Combo \(n) · one more obstacle", "🎯 Combo \(n) · un ostacolo in più")
+            : L("🎯 Combo \(n)!", "🎯 Combo \(n)!")
     }
 
     static func duration(_ level: Int) -> Double { level >= 3 ? 5.5 : level >= 1 ? 4.2 : 3.3 }
@@ -962,10 +989,10 @@ struct HoleInOne: View {
 
     private var title: String {
         switch level {
-        case 0: return shots == 1 ? "⛳ Hole in one!" : "⛳ Buca in \(shots)"
-        case 1: return "⛳ Di sponda!"
-        case 2: return "⛳ 2 sponde!"
-        default: return "🔥 \(cushions) SPONDE! 🔥"
+        case 0: return shots == 1 ? L("⛳ Hole in one!", "⛳ Hole in one!") : L("⛳ Hole in \(shots)", "⛳ Buca in \(shots)")
+        case 1: return L("⛳ Bank shot!", "⛳ Di sponda!")
+        case 2: return L("⛳ 2 cushions!", "⛳ 2 sponde!")
+        default: return L("🔥 \(cushions) CUSHIONS! 🔥", "🔥 \(cushions) SPONDE! 🔥")
         }
     }
 
@@ -1073,13 +1100,13 @@ struct DinoSign: View {
                         .strokeBorder(Color(red: 0.55, green: 0.38, blue: 0.22), lineWidth: 3))
                     .shadow(color: .black.opacity(0.25), radius: 3, y: 2)
                 if back {
-                    Text("Dai tempo al tempo,\nche nessuno mi sta pagando")
+                    Text(L("Give it time,\nnobody's paying me for this", "Dai tempo al tempo,\nche nessuno mi sta pagando"))
                         .font(.system(size: 12.5, weight: .heavy, design: .rounded))
                         .multilineTextAlignment(.center)
                         .foregroundStyle(Color(white: 0.15))
                         .scaleEffect(x: -1, y: 1) // the flip mirrors it: mirror it back
                 } else {
-                    Text("Coming soon")
+                    Text(L("Coming soon", "Coming soon"))
                         .font(.system(size: 17, weight: .black, design: .rounded))
                         .foregroundStyle(Color(white: 0.15))
                 }

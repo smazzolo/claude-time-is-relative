@@ -13,19 +13,19 @@ enum FunStat: String, CaseIterable, Identifiable {
     /// Its name in the editor.
     var title: String {
         switch self {
-        case .doomscroll: return "Doomscrolling evitato (minigolf)"
-        case .withoutAI: return "Ore senza AI (a occhio)"
-        case .useless: return "Prompt inutili"
-        case .night: return "Prompt di notte"
-        case .tool: return "Lo strumento preferito di Claude"
-        case .papyrus: return "Prompt più lunghi di un tweet"
-        case .opener: return "«Aprimi il file»"
-        case .interrupted: return "Le volte che l'hai interrotto"
-        case .language: return "Il tipo di file più toccato"
-        case .waited: return "Claude ti ha aspettato"
-        case .shortest: return "Il prompt più corto"
-        case .agents: return "Subagenti lanciati"
-        case .marathon: return "Il task più lungo"
+        case .doomscroll: return L("Doomscrolling avoided (mini golf)", "Doomscrolling evitato (minigolf)")
+        case .withoutAI: return L("Hours without AI (rough guess)", "Ore senza AI (a occhio)")
+        case .useless: return L("Useless prompts", "Prompt inutili")
+        case .night: return L("Night-time prompts", "Prompt di notte")
+        case .tool: return L("Claude's favourite tool", "Lo strumento preferito di Claude")
+        case .papyrus: return L("Prompts longer than a tweet", "Prompt più lunghi di un tweet")
+        case .opener: return L("“Open the file for me”", "«Aprimi il file»")
+        case .interrupted: return L("Times you stopped it", "Le volte che l'hai interrotto")
+        case .language: return L("The most edited file type", "Il tipo di file più toccato")
+        case .waited: return L("Claude waited for you", "Claude ti ha aspettato")
+        case .shortest: return L("The shortest prompt", "Il prompt più corto")
+        case .agents: return L("Subagents launched", "Subagenti lanciati")
+        case .marathon: return L("The longest task", "Il task più lungo")
         }
     }
 }
@@ -35,11 +35,20 @@ struct FunSettings: Equatable {
     var stats: [FunStat]
     /// Hours without AI = Claude's working hours × this: a guess, and said as one.
     var multiplier: Double
+    /// The words you picked; nil until you change them: then the language's own, and only yours are saved.
+    var customWords: [String]? = nil
     /// Words counted in the prompts (whole words, any case).
-    var words: [String]
+    var words: [String] {
+        get { customWords ?? FunSettings.standardWords }
+        set { customWords = newValue }
+    }
 
-    static let standard = FunSettings(stats: [.doomscroll, .withoutAI, .useless, .night, .tool, .papyrus, .opener, .interrupted, .language],
-                                      multiplier: 4, words: ["okei", "dai", "grazie", "cazzo", "per favore"])
+    static var standardWords: [String] {
+        Loc.lang == .it ? ["okei", "dai", "grazie", "cazzo", "per favore"] : ["ok", "go on", "thanks", "damn", "please"]
+    }
+
+    static let standard = FunSettings(stats: [.doomscroll, .withoutAI, .useless, .night, .tool, .papyrus, .opener,
+                                              .interrupted, .language], multiplier: 4)
 
     private struct Saved: Codable {
         var v: Int
@@ -49,7 +58,7 @@ struct FunSettings: Equatable {
     }
 
     func encoded() -> Data? {
-        try? JSONEncoder().encode(Saved(v: 1, stats: stats.map(\.rawValue), multiplier: multiplier, words: words))
+        try? JSONEncoder().encode(Saved(v: 1, stats: stats.map(\.rawValue), multiplier: multiplier, words: customWords))
     }
 
     /// Read leniently: statistics this version does not know are left out.
@@ -58,7 +67,7 @@ struct FunSettings: Equatable {
         var seen = Set<FunStat>()
         let stats = saved.stats.compactMap(FunStat.init(rawValue:)).filter { seen.insert($0).inserted }
         let multiplier = saved.multiplier.flatMap { $0.isFinite ? min(20, max(1, $0)) : nil } ?? standard.multiplier
-        return FunSettings(stats: stats, multiplier: multiplier, words: saved.words ?? standard.words)
+        return FunSettings(stats: stats, multiplier: multiplier, customWords: saved.words)
     }
 }
 
@@ -147,75 +156,112 @@ struct FunFacts {
             let from = tasks.map(\.start).min() ?? Date().timeIntervalSince1970
             let games = GolfStats.load().games.filter { $0.start >= from }
             let seconds = games.reduce(0) { $0 + $1.seconds }
+            let played = grouped(games.count)
             return games.isEmpty
-                ? Fact(id: stat, figure: "0 min", text: "di minigolf mentre Claude lavorava. I social ringraziano: ti hanno avuto tutto per loro.")
+                ? Fact(id: stat, figure: "0 min",
+                       text: L("of mini golf while Claude worked. Social media says thanks: it had you all to itself.",
+                               "di minigolf mentre Claude lavorava. I social ringraziano: ti hanno avuto tutto per loro."))
                 : Fact(id: stat, figure: duration(seconds),
-                       text: "a minigolf invece che sui social, in \(grouped(games.count)) \(games.count == 1 ? "partita" : "partite"). Doomscrolling evitato.")
+                       text: L("of mini golf instead of social media, in \(played) game\(games.count == 1 ? "" : "s"). Doomscrolling avoided.",
+                               "a minigolf invece che sui social, in \(played) \(games.count == 1 ? "partita" : "partite"). Doomscrolling evitato."))
         case .withoutAI:
             let hours = tasks.reduce(0) { $0 + $1.active } / 3600 * settings.multiplier
             let days = safeInt((hours / 8).rounded())
+            let m = times(settings.multiplier)
             return Fact(id: stat, figure: "≈\(grouped(safeInt(hours.rounded()))) h",
-                        text: "a mano, senza Claude: il suo tempo di lavoro ×\(times(settings.multiplier)), a occhio. \(days == 1 ? "Una giornata" : "\(grouped(days)) giornate") da 8 ore.")
+                        text: L("by hand, without Claude: its working time ×\(m), roughly. \(days == 1 ? "One 8\u{2011}hour day" : "\(grouped(days)) 8\u{2011}hour days").",
+                                "a mano, senza Claude: il suo tempo di lavoro ×\(m), a occhio. \(days == 1 ? "Una giornata" : "\(grouped(days)) giornate") da 8 ore."))
         case .useless:
             let count = tasks.filter { isUseless($0.prompt) }.count
             guard n > 0 else { return nil }
             return count == 0
-                ? Fact(id: stat, figure: "0", text: "prompt di sole parole di riempimento. Un esempio per tutti.")
+                ? Fact(id: stat, figure: "0", text: L("prompts of filler words only. A shining example.",
+                                                      "prompt di sole parole di riempimento. Un esempio per tutti."))
                 : Fact(id: stat, figure: grouped(count),
-                       text: "prompt erano solo «okei», «vai» o «?»: il \(percent(count, n)) di quello che gli hai scritto.")
+                       text: L("\(count == 1 ? "prompt was" : "prompts were") just “ok”, “go” or “?”: \(percent(count, n)) of what you wrote to it.",
+                               "prompt erano solo «okei», «vai» o «?»: il \(percent(count, n)) di quello che gli hai scritto."))
         case .night:
             let night = tasks.filter { calendar.component(.hour, from: Date(timeIntervalSince1970: $0.start)) < 6 }
-            guard !night.isEmpty else { return Fact(id: stat, figure: "0", text: "prompt tra mezzanotte e le 6. Dormi, beato te.") }
+            guard !night.isEmpty else {
+                return Fact(id: stat, figure: "0", text: L("prompts between midnight and 6 am. Sleeping like a baby, lucky you.",
+                                                           "prompt tra mezzanotte e le 6. Dormi, beato te."))
+            }
             let latest = night.map { Date(timeIntervalSince1970: $0.start) }
                 .max { calendar.dateComponents([.hour, .minute], from: $0).minuteOfDay < calendar.dateComponents([.hour, .minute], from: $1).minuteOfDay }
             let at = latest.map { $0.formatted(date: .omitted, time: .shortened) } ?? ""
             return Fact(id: stat, figure: grouped(night.count),
-                        text: "prompt tra mezzanotte e le 6, il più tardo alle \(at). Il letto può aspettare.")
+                        text: L("prompt\(night.count == 1 ? "" : "s") between midnight and 6 am, the latest at \(at). Bed can wait.",
+                                "prompt tra mezzanotte e le 6, il più tardo alle \(at). Il letto può aspettare."))
         case .tool:
             var total: [String: Int] = [:]
             for t in tasks { for (k, v) in t.toolNames { total[toolName(k), default: 0] += v } }
             let top = total.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
             guard let first = top.first else { return nil }
-            let second = top.dropFirst().first.map { " \($0.key) lo insegue a \(grouped($0.value))." } ?? ""
-            return Fact(id: stat, figure: first.key, text: "\(grouped(first.value)) volte: lo strumento preferito di Claude.\(second)")
+            let second = top.dropFirst().first.map { next -> String in
+                let chased = grouped(next.value)
+                return L(" \(next.key) chases it with \(chased).", " \(next.key) lo insegue a \(chased).")
+            } ?? ""
+            let uses = grouped(first.value)
+            return Fact(id: stat, figure: first.key,
+                        text: L("\(uses) time\(first.value == 1 ? "" : "s"): Claude's favourite tool.\(second)",
+                                "\(uses) volte: lo strumento preferito di Claude.\(second)"))
         case .papyrus:
             // The index keeps the first 300 characters: a prompt past 280 is longer than a tweet.
             let long = tasks.filter { $0.prompt.count > 280 }.count
             return Fact(id: stat, figure: grouped(long),
-                        text: long == 0 ? "prompt più lunghi di un tweet. Sintesi da maestro." : "prompt più lunghi di un tweet. Un tweet non ti basta.")
+                        text: long == 0 ? L("prompts longer than a tweet. Master of brevity.", "prompt più lunghi di un tweet. Sintesi da maestro.")
+                            : L("\(long == 1 ? "prompt" : "prompts") longer than a tweet. A tweet isn't enough for you.",
+                                "prompt più lunghi di un tweet. Un tweet non ti basta."))
         case .opener:
-            let count = tasks.filter { $0.prompt.range(of: "(?<![\\p{L}])(ri)?apri(mi|li|lo|la|melo|mela|meli)?(?![\\p{L}])",
+            // The verb in Italian or in English, whatever the language shown.
+            let count = tasks.filter { $0.prompt.range(of: "(?<![\\p{L}])((ri)?apri(mi|li|lo|la|melo|mela|meli)?|(re)?open)(?![\\p{L}])",
                                                        options: [.regularExpression, .caseInsensitive]) != nil }.count
             return Fact(id: stat, figure: grouped(count),
-                        text: count == 0 ? "volte gli hai chiesto di aprirti qualcosa. I file li apri da solo."
-                                         : "volte gli hai chiesto di aprirti qualcosa. Il portiere più caro del mondo.")
+                        text: count == 0 ? L("times you asked it to open something for you. You open your own files.",
+                                             "volte gli hai chiesto di aprirti qualcosa. I file li apri da solo.")
+                                         : L("\(count == 1 ? "time" : "times") you asked it to open something for you. The priciest doorman in the world.",
+                                             "volte gli hai chiesto di aprirti qualcosa. Il portiere più caro del mondo."))
         case .interrupted:
             let count = tasks.filter(\.interrupted).count
             return Fact(id: stat, figure: grouped(count),
-                        text: count == 0 ? "volte l'hai fermato a metà. Pazienza da santo." : "volte l'hai fermato a metà. Non porta rancore.")
+                        text: count == 0 ? L("times you stopped it halfway. The patience of a saint.", "volte l'hai fermato a metà. Pazienza da santo.")
+                            : L("\(count == 1 ? "time" : "times") you stopped it halfway. It holds no grudge.",
+                                "volte l'hai fermato a metà. Non porta rancore."))
         case .language:
             var total: [String: Int] = [:]
             for t in tasks { for (k, v) in t.editExts { total[k.lowercased(), default: 0] += v } }
             guard let top = total.max(by: { $0.value != $1.value ? $0.value < $1.value : $0.key > $1.key }) else { return nil }
-            return Fact(id: stat, figure: ".\(top.key)", text: "il tipo di file che cambia più spesso: \(grouped(top.value)) volte. \(quip(top.key))")
+            let changes = grouped(top.value), aside = quip(top.key)
+            return Fact(id: stat, figure: ".\(top.key)",
+                        text: L("the file type it changes most often: \(changes) time\(top.value == 1 ? "" : "s"). \(aside)",
+                                "il tipo di file che cambia più spesso: \(changes) volte. \(aside)"))
         case .waited:
             let wait = tasks.reduce(0) { $0 + $1.wait }
-            return Fact(id: stat, figure: duration(wait), text: "ad aspettare le tue risposte a metà lavoro. Pazienza infinita, e gratis.")
+            return Fact(id: stat, figure: duration(wait), text: L("waiting for your answers mid-task. Endless patience, and free.",
+                                                                  "ad aspettare le tue risposte a metà lavoro. Pazienza infinita, e gratis."))
         case .shortest:
             guard let short = tasks.map(\.prompt).filter({ !$0.isEmpty }).min(by: { $0.count < $1.count }) else { return nil }
             return hidePrompts
-                ? Fact(id: stat, figure: "\(short.count)", text: "caratteri: il prompt più corto (il testo è nascosto, come da impostazioni).")
-                : Fact(id: stat, figure: "«\(short)»", text: "il prompt più corto: \(short.count) \(short.count == 1 ? "carattere" : "caratteri"). È bastato.")
+                ? Fact(id: stat, figure: "\(short.count)",
+                       text: L("character\(short.count == 1 ? "" : "s"): the shortest prompt (the text is hidden, as per Settings).",
+                               "caratteri: il prompt più corto (il testo è nascosto, come da impostazioni)."))
+                : Fact(id: stat, figure: L("“\(short)”", "«\(short)»"),
+                       text: L("the shortest prompt: \(short.count) character\(short.count == 1 ? "" : "s"). It did the job.",
+                               "il prompt più corto: \(short.count) \(short.count == 1 ? "carattere" : "caratteri"). È bastato."))
         case .agents:
             let count = tasks.reduce(0) { $0 + $1.agents }
-            return Fact(id: stat, figure: grouped(count), text: count == 0 ? "subagenti lanciati. Claude fa tutto da solo." : "subagenti lanciati: un piccolo esercito ai tuoi ordini.")
+            return Fact(id: stat, figure: grouped(count),
+                        text: count == 0 ? L("subagents launched. Claude does it all by itself.", "subagenti lanciati. Claude fa tutto da solo.")
+                            : L("\(count == 1 ? "subagent" : "subagents") launched: a small army at your command.",
+                                "subagenti lanciati: un piccolo esercito ai tuoi ordini."))
         case .marathon:
             guard let longest = tasks.max(by: { $0.real < $1.real }) else { return nil }
-            return Fact(id: stat, figure: duration(longest.real), text: "il task più lungo. Maratona, non sprint.")
+            return Fact(id: stat, figure: duration(longest.real), text: L("the longest task. A marathon, not a sprint.",
+                                                                          "il task più lungo. Maratona, non sprint."))
         }
     }
 
-    /// "4", "4,5": the multiplier as people write it.
+    /// "4", "4.5" or "4,5": the multiplier as people write it.
     static func times(_ m: Double) -> String { decimal(m, m.rounded() == m ? 0 : 1) }
 
     /// "mcp__claude-in-chrome__computer" is "computer".
@@ -225,17 +271,17 @@ struct FunFacts {
 
     private static func quip(_ ext: String) -> String {
         switch ext {
-        case "md", "txt": return "Più prosa che codice."
-        case "html", "css": return "Il web non si fa da solo."
-        case "swift": return "Tutto per il Mac."
-        case "py": return "Serpenti ovunque."
-        case "js", "ts", "jsx", "tsx": return "Punto e virgola, o forse no."
-        case "json", "yml", "yaml": return "Configurazioni a non finire."
+        case "md", "txt": return L("More prose than code.", "Più prosa che codice.")
+        case "html", "css": return L("The web doesn't build itself.", "Il web non si fa da solo.")
+        case "swift": return L("All for the Mac.", "Tutto per il Mac.")
+        case "py": return L("Snakes everywhere.", "Serpenti ovunque.")
+        case "js", "ts", "jsx", "tsx": return L("Semicolons, or maybe not.", "Punto e virgola, o forse no.")
+        case "json", "yml", "yaml": return L("Config without end.", "Configurazioni a non finire.")
         default: return ""
         }
     }
 
-    private static func grouped(_ n: Int) -> String { n.formatted(.number.locale(Locale(identifier: "it_IT"))) }
+    private static func grouped(_ n: Int) -> String { Loc.integer(n) }
 
     private static func percent(_ part: Int, _ whole: Int) -> String {
         let p = Double(part) / Double(max(1, whole)) * 100
@@ -265,11 +311,13 @@ struct FunStatsWidget: View {
     var body: some View {
         let facts = FunFacts(model.inRange, settings: store.settings, hidePrompts: UserDefaults.standard.bool(forKey: "hidePrompts"))
         let columns = max(2, min(4, size.width))
-        WidgetChrome(role: .plate, title: "Statistiche inutili",
-                     subtitle: "vere, ma non ti cambieranno la vita; \(model.periodText)") {
+        WidgetChrome(role: .plate, title: L("Useless stats", "Statistiche inutili"),
+                     subtitle: L("true, but they won't change your life; \(model.periodText)",
+                                 "vere, ma non ti cambieranno la vita; \(model.periodText)")) {
             VStack(alignment: .leading, spacing: 12) {
                 if facts.facts.isEmpty && facts.words.isEmpty {
-                    Text("Tutte spente. In «Modifica» puoi riaccenderle: sono inutili, ma ci tengono.")
+                    Text(L("All off. Turn them back on in “Edit”: they're useless, but they care.",
+                           "Tutte spente. In «Modifica» puoi riaccenderle: sono inutili, ma ci tengono."))
                         .font(.system(size: 12)).foregroundStyle(.secondary)
                 }
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .topLeading), count: columns),
@@ -295,10 +343,10 @@ private struct WordCounts: View {
 
     var body: some View {
         FlowLayout(spacing: 6) {
-            Text("Nei prompt").font(.system(size: 11)).foregroundStyle(.secondary)
+            Text(L("In prompts", "Nei prompt")).font(.system(size: 11)).foregroundStyle(.secondary)
             ForEach(Array(words.enumerated()), id: \.offset) { _, w in
                 HStack(spacing: 4) {
-                    Text("«\(w.word)»").font(.system(size: 11.5, weight: .medium))
+                    Text(L("“\(w.word)”", "«\(w.word)»")).font(.system(size: 11.5, weight: .medium))
                     Text("\(w.count)").font(.timer(11.5, .bold))
                 }
                 .padding(.horizontal, 8).padding(.vertical, 3)
@@ -364,7 +412,7 @@ struct FunStatsEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Statistiche inutili").font(.system(size: 13, weight: .semibold))
+            Text(L("Useless stats", "Statistiche inutili")).font(.system(size: 13, weight: .semibold))
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(FunStat.allCases) { stat in
                     Toggle(stat.title, isOn: Binding(get: { store.settings.stats.contains(stat) },
@@ -374,26 +422,28 @@ struct FunStatsEditor: View {
             }
             Divider()
             Stepper(value: $store.settings.multiplier, in: 1...20, step: 0.5) {
-                Text("Ore senza AI: tempo di Claude ×\(FunFacts.times(store.settings.multiplier))").font(.system(size: 12))
+                let m = FunFacts.times(store.settings.multiplier)
+                Text(L("Hours without AI: Claude's time ×\(m)", "Ore senza AI: tempo di Claude ×\(m)")).font(.system(size: 12))
             }
             Divider()
-            Text("Parole da contare nei prompt").font(.system(size: 12, weight: .semibold))
+            Text(L("Words to count in prompts", "Parole da contare nei prompt")).font(.system(size: 12, weight: .semibold))
             ForEach(store.settings.words, id: \.self) { word in
                 HStack {
-                    Text("«\(word)»").font(.system(size: 12))
+                    Text(L("“\(word)”", "«\(word)»")).font(.system(size: 12))
                     Spacer()
                     Button { store.settings.words.removeAll { $0 == word } } label: { Image(systemName: "minus.circle") }
                         .buttonStyle(.borderless)
-                        .help("Togli «\(word)»")
+                        .help(L("Remove “\(word)”", "Togli «\(word)»"))
                 }
             }
             HStack {
-                TextField("Un'altra parola", text: $newWord).textFieldStyle(.roundedBorder).onSubmit(add)
-                Button("Aggiungi", action: add).disabled(newWord.trimmingCharacters(in: .whitespaces).isEmpty)
+                TextField(L("Another word", "Un'altra parola"), text: $newWord).textFieldStyle(.roundedBorder).onSubmit(add)
+                Button(L("Add", "Aggiungi"), action: add).disabled(newWord.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             HStack {
                 Spacer()
-                Button("Ripristina") { store.reset() }.help("Le statistiche, il ×4 e le parole di partenza")
+                Button(L("Reset", "Ripristina")) { store.reset() }
+                    .help(L("The starting stats, the ×4 and the words", "Le statistiche, il ×4 e le parole di partenza"))
             }
         }
         .padding(16)

@@ -74,37 +74,52 @@ enum CampoCourse {
     static let ice = 200
     static let pool = 888
 
-    static let rules: [Rule] = [
-        Rule(number: 1, title: "Principiante", zone: "Il Pratone dei Gardens", green: 0, trials: [.firstRound],
-             power: "Fairway", powerKind: "widget", powerIsNew: false,
-             powerText: "Il widget dell'iPhone in verde prato. Oggi si vince a 10.000 punti."),
-        Rule(number: 2, title: "Caddie", zone: "Il Pratone dei Gardens", green: 4_000, trials: [.streak(5)],
-             power: "Il consiglio del caddie", powerKind: "aiuto", powerIsNew: true,
-             powerText: "A ogni nuovo giro, una riga di consiglio nel pannello e nel widget: «se servono più di 3 strumenti, chiedi medium»."),
-        Rule(number: 3, title: "Dilettante", zone: "Il Pratone dei Gardens", green: 10_000, trials: [.roundChallenge],
-             power: "Mulligan", powerKind: "stime", powerIsNew: true,
-             powerText: "Una volta al giorno il primo bogey non rompe la serie. Si usa da solo, se la serie è almeno di 3."),
-        Rule(number: 4, title: "Handicap 18", zone: "Trump Lake", green: 20_000, trials: [.streak(10), .roundMaxBogeys(3)],
-             power: "Mazza forte", powerKind: "minigolf", powerIsNew: true,
-             powerText: "Nel minigolf tiri più lunghi e più sponde, su prato, ghiaccio e biliardo."),
-        Rule(number: 5, title: "Handicap 9", zone: "Trump Lake", green: 40_000, trials: [.daysAtGoal(3), .roundNoQuickBogey],
-             power: "Golf di notte", powerKind: "widget", powerIsNew: false,
-             powerText: "Il widget notturno."),
-        Rule(number: 6, title: "Scratch", zone: "Trump Lake", green: 75_000, trials: [.streak(15), .roundNoDisaster],
-             power: "Buca doppia", powerKind: "stime", powerIsNew: true,
-             powerText: "In ogni giro una buca vale doppio, e sai quale dall'inizio."),
-        Rule(number: 7, title: "Pro", zone: "Monte Donato", green: 125_000,
-             trials: [.streak(20), .daysAtGoal(5), .roundMaxBogeys(1)],
-             power: "Trofeo", powerKind: "widget", powerIsNew: false, powerText: "Il widget oro."),
-        Rule(number: 8, title: "Campione", zone: "Monte Donato", green: 200_000,
-             trials: [.kindStreak("medium", 10), .roundToPar(-15), .cleanRoundsInARow(2)],
-             power: "Eagle", powerKind: "stime", powerIsNew: true,
-             powerText: "Una stima centrata su un task medium o long vale 500 punti invece di 300."),
-        Rule(number: 9, title: "Leggenda del green", zone: "Monte Donato", green: 300_000,
-             trials: [.streak(25), .roundMaxBogeys(0), .daysAtGoalInMonth(20)],
-             power: "Giacca verde", powerKind: "aspetto", powerIsNew: true,
-             powerText: "Tutta l'app in verde e oro, la bacheca della stagione, e si apre la Stagione 2."),
-    ]
+    /// Computed: the titles and powers are display text and follow a language switch.
+    static var rules: [Rule] {
+        let gardens = L("The Gardens Lawn", "Il Pratone dei Gardens")
+        let widget = "widget"
+        let help = L("help", "aiuto")
+        let estimates = L("estimates", "stime")
+        return [
+            Rule(number: 1, title: L("Beginner", "Principiante"), zone: gardens, green: 0, trials: [.firstRound],
+                 power: "Fairway", powerKind: widget, powerIsNew: false,
+                 powerText: L("The iPhone widget in lawn green. For now it's won at 10,000 points.",
+                              "Il widget dell'iPhone in verde prato. Oggi si vince a 10.000 punti.")),
+            Rule(number: 2, title: "Caddie", zone: gardens, green: 4_000, trials: [.streak(5)],
+                 power: L("The caddie's tip", "Il consiglio del caddie"), powerKind: help, powerIsNew: true,
+                 powerText: L("Every new round, a line of advice in the panel and the widget: “if it takes more than 3 tools, ask for medium”.",
+                              "A ogni nuovo giro, una riga di consiglio nel pannello e nel widget: «se servono più di 3 strumenti, chiedi medium».")),
+            Rule(number: 3, title: L("Amateur", "Dilettante"), zone: gardens, green: 10_000, trials: [.roundChallenge],
+                 power: "Mulligan", powerKind: estimates, powerIsNew: true,
+                 powerText: L("Once a day, the first bogey doesn't break the streak. It kicks in by itself if the streak is at least 3.",
+                              "Una volta al giorno il primo bogey non rompe la serie. Si usa da solo, se la serie è almeno di 3.")),
+            Rule(number: 4, title: "Handicap 18", zone: "Trump Lake", green: 20_000, trials: [.streak(10), .roundMaxBogeys(3)],
+                 power: L("Power club", "Mazza forte"), powerKind: L("mini golf", "minigolf"), powerIsNew: true,
+                 powerText: L("In the mini golf, longer shots and more cushions, on lawn, ice and billiards.",
+                              "Nel minigolf tiri più lunghi e più sponde, su prato, ghiaccio e biliardo.")),
+            Rule(number: 5, title: "Handicap 9", zone: "Trump Lake", green: 40_000, trials: [.daysAtGoal(3), .roundNoQuickBogey],
+                 power: L("Night golf", "Golf di notte"), powerKind: widget, powerIsNew: false,
+                 powerText: L("The night widget.", "Il widget notturno.")),
+            Rule(number: 6, title: "Scratch", zone: "Trump Lake", green: 75_000, trials: [.streak(15), .roundNoDisaster],
+                 power: L("Double hole", "Buca doppia"), powerKind: estimates, powerIsNew: true,
+                 powerText: L("In every round one hole counts double, and you know which from the start.",
+                              "In ogni giro una buca vale doppio, e sai quale dall'inizio.")),
+            Rule(number: 7, title: "Pro", zone: "Monte Donato", green: 125_000,
+                 trials: [.streak(20), .daysAtGoal(5), .roundMaxBogeys(1)],
+                 power: L("Trophy", "Trofeo"), powerKind: widget, powerIsNew: false,
+                 powerText: L("The gold widget.", "Il widget oro.")),
+            Rule(number: 8, title: L("Champion", "Campione"), zone: "Monte Donato", green: 200_000,
+                 trials: [.kindStreak("medium", 10), .roundToPar(-15), .cleanRoundsInARow(2)],
+                 power: "Eagle", powerKind: estimates, powerIsNew: true,
+                 powerText: L("A spot-on estimate on a medium or long task is worth 500 points instead of 300.",
+                              "Una stima centrata su un task medium o long vale 500 punti invece di 300.")),
+            Rule(number: 9, title: L("Legend of the green", "Leggenda del green"), zone: "Monte Donato", green: 300_000,
+                 trials: [.streak(25), .roundMaxBogeys(0), .daysAtGoalInMonth(20)],
+                 power: L("Green jacket", "Giacca verde"), powerKind: L("look", "aspetto"), powerIsNew: true,
+                 powerText: L("The whole app in green and gold, the season's trophy board, and Season 2 opens.",
+                              "Tutta l'app in verde e oro, la bacheca della stagione, e si apre la Stagione 2.")),
+        ]
+    }
 }
 
 /// Where the game is: the course worked out from the index in one pass, as dove-sono.py does.
@@ -195,50 +210,67 @@ struct CampoGame {
 
     private func evaluate(_ trial: CampoTrial) -> Trial {
         let full = rounds.map(\.holes)
-        let none = "nessun giro chiuso"
+        let none = L("no round finished", "nessun giro chiuso")
+        let goods = GameMood.current.goods
+        func bestHas(_ n: Int) -> String { L("the best one has \(n)", "il migliore ne ha \(n)") }
+        func record(_ n: Int) -> String { L("the record is \(n)", "il record è \(n)") }
         switch trial {
         case .firstRound:
-            return Trial(done: !full.isEmpty, name: "chiudi il primo giro da 18 buche", progress: "\(full.count) giri chiusi", started: false)
+            return Trial(done: !full.isEmpty, name: L("finish your first round of 18 holes", "chiudi il primo giro da 18 buche"),
+                         progress: L(full.count == 1 ? "1 round finished" : "\(full.count) rounds finished", "\(full.count) giri chiusi"),
+                         started: false)
         case .streak(let n):
             let best = CampoGame.bestRun(holes) { $0.gem.isGem }
-            return Trial(done: best >= n, name: "\(n) \(GameMood.current.goods) di fila", progress: "il record è \(best)", started: best > 0)
+            return Trial(done: best >= n, name: L("\(n) \(goods) in a row", "\(n) \(goods) di fila"), progress: record(best), started: best > 0)
         case .kindStreak(let kind, let n):
             let best = CampoGame.bestRun(holes.filter { $0.kind == kind }) { $0.gem.isGem }
-            return Trial(done: best >= n, name: "\(n) \(GameMood.current.goods) di fila sui \(kind)", progress: "il record è \(best)", started: best > 0)
+            return Trial(done: best >= n, name: L("\(n) \(goods) in a row on \(kind) tasks", "\(n) \(goods) di fila sui \(kind)"),
+                         progress: record(best), started: best > 0)
         case .roundChallenge:
             let won = rounds.filter(challengeMet).count
-            return Trial(done: won > 0, name: "vinci una sfida del giro", progress: "\(won) sfide vinte su \(full.count) giri", started: false)
+            return Trial(done: won > 0, name: L("win a round challenge", "vinci una sfida del giro"),
+                         progress: L("\(won) \(won == 1 ? "challenge" : "challenges") won in \(full.count) \(full.count == 1 ? "round" : "rounds")",
+                                     "\(won) sfide vinte su \(full.count) giri"),
+                         started: false)
         case .roundMaxBogeys(let n):
             let best = full.map(CampoGame.bogeys).min()
-            return Trial(done: best.map { $0 <= n } ?? false, name: n == 0 ? "un giro senza bogey" : "un giro con \(n) bogey o meno",
-                         progress: best.map { "il migliore ne ha \($0)" } ?? none, started: false)
+            return Trial(done: best.map { $0 <= n } ?? false,
+                         name: n == 0 ? L("a round with no bogeys", "un giro senza bogey")
+                             : L("a round with \(n) \(n == 1 ? "bogey" : "bogeys") or fewer", "un giro con \(n) bogey o meno"),
+                         progress: best.map(bestHas) ?? none, started: false)
         case .roundNoQuickBogey:
             let best = full.map { $0.filter { $0.gem == .pebble && $0.kind == "quick" }.count }.min()
-            return Trial(done: best == 0, name: "un giro senza bogey sui quick",
-                         progress: best.map { "il migliore ne ha \($0)" } ?? none, started: false)
+            return Trial(done: best == 0, name: L("a round with no bogeys on quick tasks", "un giro senza bogey sui quick"),
+                         progress: best.map(bestHas) ?? none, started: false)
         case .roundNoDisaster:
             let best = full.map(CampoGame.disasters).min()
-            return Trial(done: best == 0, name: "un giro senza disastri", progress: best.map { "il migliore ne ha \($0)" } ?? none, started: false)
+            return Trial(done: best == 0, name: L("a round with no disasters", "un giro senza disastri"),
+                         progress: best.map(bestHas) ?? none, started: false)
         case .roundToPar(let n):
             let best = full.map { $0.reduce(0) { $0 + $1.toPar } }.min()
-            return Trial(done: best.map { $0 <= n } ?? false, name: "un giro a \(CampoData.signed(n)) o meglio",
-                         progress: best.map { "il migliore è \(CampoData.signed($0))" } ?? none, started: false)
+            return Trial(done: best.map { $0 <= n } ?? false,
+                         name: L("a round at \(CampoData.signed(n)) or better", "un giro a \(CampoData.signed(n)) o meglio"),
+                         progress: best.map { L("the best one is \(CampoData.signed($0))", "il migliore è \(CampoData.signed($0))") } ?? none,
+                         started: false)
         case .cleanRoundsInARow(let n):
             let best = CampoGame.bestRun(full) { CampoGame.disasters($0) == 0 }
-            return Trial(done: best >= n, name: "\(n) giri di fila senza disastri", progress: "il record è \(best)", started: best > 0)
+            return Trial(done: best >= n, name: L("\(n) rounds in a row with no disasters", "\(n) giri di fila senza disastri"),
+                         progress: record(best), started: best > 0)
         case .daysAtGoal(let n):
             let best = CampoGame.bestRun(workdays) { $0.share >= CampoCourse.goal }
             let last = workdays.suffix(n).map { d in
-                "\(d.day.ordinal == today ? "oggi" : "\(d.day.day)/\(d.day.month)") \(CampoData.percent(d.share))%"
+                "\(d.day.ordinal == today ? L("today", "oggi") : CampoData.dayMonth(d.day.day, d.day.month)) \(CampoData.percent(d.share))%"
             }
-            return Trial(done: best >= n, name: "\(n) giorni di fila al 70%",
-                         progress: "\(min(best, n)) di \(n)" + (last.isEmpty ? "" : ": " + last.joined(separator: ", ")), started: best > 0)
+            return Trial(done: best >= n, name: L("\(n) days in a row at 70%", "\(n) giorni di fila al 70%"),
+                         progress: L("\(min(best, n)) of \(n)", "\(min(best, n)) di \(n)") + (last.isEmpty ? "" : ": " + last.joined(separator: ", ")),
+                         started: best > 0)
         case .daysAtGoalInMonth(let n):
             var best = 0
             for d in workdays {
                 best = max(best, workdays.filter { $0.share >= CampoCourse.goal && d.day.ordinal <= $0.day.ordinal && $0.day.ordinal < d.day.ordinal + 30 }.count)
             }
-            return Trial(done: best >= n, name: "\(n) giorni al 70% in un mese", progress: "il massimo in 30 giorni è \(best)", started: best > 0)
+            return Trial(done: best >= n, name: L("\(n) days at 70% in a month", "\(n) giorni al 70% in un mese"),
+                         progress: L("the most in 30 days is \(best)", "il massimo in 30 giorni è \(best)"), started: best > 0)
         }
     }
 
@@ -312,6 +344,8 @@ struct CampoData: Encodable {
     let embed = true
     /// The game's mood: the page names and draws the results the same way (GameMood.swift).
     let mood = GameMood.current == .minigolf ? "minigolf" : "gemme"   // the map knows golf and gems
+    /// The language of the texts above: the page writes its own words in it ("en" or "it").
+    let lang = Loc.lang.rawValue
     /// The scooter at its place at once, with no ride (the snapshot).
     var still = false
 
@@ -340,13 +374,15 @@ struct CampoData: Encodable {
         // The mini golf of the last 7 days: the minutes away from the phone.
         let week = golf.filter { $0.start >= now.timeIntervalSince1970 - 7 * 86400 }
         let minutes = safeInt((week.reduce(0) { $0 + $1.seconds } / 60).rounded())
-        let doom = week.isEmpty ? "nessuna partita questa settimana"
-            : "\(minutes < 1 ? "meno di un minuto" : minutes == 1 ? "1 minuto" : "\(minutes) minuti") in \(week.count) \(week.count == 1 ? "partita" : "partite") questa settimana"
+        let doom = week.isEmpty ? L("no games this week", "nessuna partita questa settimana")
+            : L("\(minutes < 1 ? "less than a minute" : minutes == 1 ? "1 minute" : "\(minutes) minutes") in \(week.count) \(week.count == 1 ? "game" : "games") this week",
+                "\(minutes < 1 ? "meno di un minuto" : minutes == 1 ? "1 minuto" : "\(minutes) minuti") in \(week.count) \(week.count == 1 ? "partita" : "partite") questa settimana")
 
-        let it = Locale(identifier: "it_IT")
-        let time = now.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: it))
-        return CampoData(at: "\(now.formatted(.dateTime.day().month(.wide).locale(it))) alle \(time)", atShort: "delle \(time)",
-                         points: gems.points, played: played, title: closed.last?.rule.title ?? "Senza titolo",
+        let time = now.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: Loc.locale))
+        let date = now.formatted(.dateTime.day().month(.wide).locale(Loc.locale))
+        // atShort follows "Numbers " / "Numeri " on the page: "Numbers as of 16:44."
+        return CampoData(at: L("\(date) at \(time)", "\(date) alle \(time)"), atShort: L("as of \(time)", "delle \(time)"),
+                         points: gems.points, played: played, title: closed.last?.rule.title ?? L("No title", "Senza titolo"),
                          streak: gems.streak, best: gems.bestStreak,
                          round: Round(n: round.number, holes: round.holes.count,
                                       toPar: signed(round.holes.reduce(0) { $0 + CampoHole.toPar($1.gem) }, par: true)),
@@ -377,7 +413,7 @@ struct CampoData: Encodable {
                       share: percent(Double(holes.filter(inside).count) / n),
                       shortAll: percent(Double(holes.filter { $0.gem == .pebble }.count) / n),
                       longAll: percent(Double(holes.filter { $0.gem == .sapphire }.count) / n),
-                      trend: "dal \(share(first))% al \(share(second))%")
+                      trend: L("from \(share(first))% to \(share(second))%", "dal \(share(first))% al \(share(second))%"))
     }
 
     /// The next prompt in the same session within a minute of the end: you were there when Claude finished.
@@ -397,15 +433,23 @@ struct CampoData: Encodable {
 
     /// When the green of the hole being played comes, at the pace of the last 7 days.
     static func eta(_ gems: GemStats, green rule: CampoCourse.Rule?, now: Date) -> String? {
-        guard let rule else { return "Campo finito: sei Leggenda del green." }
+        guard let rule else { return L("Course finished: you're a Legend of the green.", "Campo finito: sei Leggenda del green.") }
         let missing = rule.green - gems.points
-        guard missing > 0 else { return "Il green della \(rule.number) è raggiunto: ora decidono le prove." }
+        guard missing > 0 else {
+            return L("Hole \(rule.number)'s green is reached: now the trials decide.", "Il green della \(rule.number) è raggiunto: ora decidono le prove.")
+        }
         let week = gems.holes.filter { $0.end >= now.timeIntervalSince1970 - 7 * 86400 }.reduce(0) { $0 + $1.points }
-        guard week > 0 else { return "Negli ultimi 7 giorni nessun punto: il green della \(rule.number) aspetta." }
+        guard week > 0 else {
+            return L("No points in the last 7 days: hole \(rule.number)'s green is waiting.",
+                     "Negli ultimi 7 giorni nessun punto: il green della \(rule.number) aspetta.")
+        }
         let perDay = Double(week) / 7
         let days = Double(missing) / perDay
-        let when = days < 1 ? "meno di un giorno" : days < 1.5 ? "circa un giorno" : "circa \(safeInt(days.rounded())) giorni"
-        return "Al ritmo degli ultimi 7 giorni, \(grouped(safeInt(perDay.rounded()))) punti al giorno, il green della \(rule.number) arriva in \(when); da lì in poi decidono le prove."
+        let when = days < 1 ? L("less than a day", "meno di un giorno") : days < 1.5 ? L("about a day", "circa un giorno")
+            : L("about \(safeInt(days.rounded())) days", "circa \(safeInt(days.rounded())) giorni")
+        let pace = grouped(safeInt(perDay.rounded()))
+        return L("At the pace of the last 7 days, \(pace) points a day, hole \(rule.number)'s green comes in \(when); from there on, the trials decide.",
+                 "Al ritmo degli ultimi 7 giorni, \(pace) punti al giorno, il green della \(rule.number) arriva in \(when); da lì in poi decidono le prove.")
     }
 
     /// −6, par, +2: with the minus of print, as on the map.
@@ -416,7 +460,22 @@ struct CampoData: Encodable {
     /// Rounded as Python's round(): half to even.
     static func percent(_ share: Double) -> Int { safeInt((share * 100).rounded(.toNearestOrEven)) }
 
-    static func grouped(_ n: Int) -> String { n.formatted(.number.locale(Locale(identifier: "it_IT"))) }
+    /// "12,345" or "12.345".
+    static func grouped(_ n: Int) -> String { Loc.integer(n) }
+
+    /// A day of the year as the language writes it: "23/10" in Italian, "23/10" or "10/23" in English
+    /// (the Mac's own English).
+    static func dayMonth(_ day: Int, _ month: Int) -> String {
+        guard Loc.lang != .it else { return "\(day)/\(month)" }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = Loc.locale
+        guard let date = calendar.date(from: DateComponents(year: 2000, month: month, day: day)) else { return "\(day)/\(month)" }
+        let f = DateFormatter()
+        f.calendar = calendar
+        f.locale = Loc.locale
+        f.setLocalizedDateFormatFromTemplate("dM")
+        return f.string(from: date)
+    }
 
     private static func capitalized(_ s: String) -> String { s.prefix(1).uppercased() + s.dropFirst() }
 }
@@ -425,17 +484,20 @@ extension CampoData.Phone {
     /// The iPhone widget: when the app last wrote its script to iCloud Drive, or that it is off.
     static func current(now: Date = Date()) -> CampoData.Phone {
         guard SettingsController.shared.prefs?.phoneOn ?? UserDefaults.standard.bool(forKey: "phoneOn") else {
-            return .init(synced: nil, note: "Il widget è spento: si accende nelle impostazioni di TaskETA, alla voce iPhone.")
+            return .init(synced: nil, note: L("The widget is off: turn it on in TaskETA's Settings, under iPhone.",
+                                              "Il widget è spento: si accende nelle impostazioni di TaskETA, alla voce iPhone."))
         }
         let script = PhoneScript.iCloudFolder.appendingPathComponent("TaskETA.js")
         guard let date = (try? FileManager.default.attributesOfItem(atPath: script.path))?[.modificationDate] as? Date else {
-            return .init(synced: nil, note: "Lo script non è ancora in iCloud Drive: mettilo dalle impostazioni.")
+            return .init(synced: nil, note: L("The script isn't in iCloud Drive yet: put it there from Settings.",
+                                              "Lo script non è ancora in iCloud Drive: mettilo dalle impostazioni."))
         }
-        let it = Locale(identifier: "it_IT")
-        let time = date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: it))
-        let synced = Calendar.current.isDate(date, inSameDayAs: now) ? "alle \(time)"
-            : "il \(date.formatted(.dateTime.day().month(.twoDigits).locale(it))) alle \(time)"
-        return .init(synced: synced, note: "Si aggiorna da solo quando c'è una build nuova.")
+        // synced follows "Updated " / "Aggiornato " on the page.
+        let time = date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: Loc.locale))
+        let day = date.formatted(.dateTime.day().month(.twoDigits).locale(Loc.locale))
+        let synced = Calendar.current.isDate(date, inSameDayAs: now) ? L("at \(time)", "alle \(time)")
+            : L("on \(day) at \(time)", "il \(day) alle \(time)")
+        return .init(synced: synced, note: L("It updates by itself when there's a new build.", "Si aggiorna da solo quando c'è una build nuova."))
     }
 }
 
@@ -534,7 +596,7 @@ final class CampoCache {
     private var json = ""
 
     func json(for tasks: [PastTask]) -> String {
-        let k = "\(GameMood.current.rawValue)|\(tasks.count)|\(tasks.first?.id ?? "")|\(tasks.first?.real ?? 0)"
+        let k = "\(Loc.lang.rawValue)|\(GameMood.current.rawValue)|\(tasks.count)|\(tasks.first?.id ?? "")|\(tasks.first?.real ?? 0)"
         if k != key {
             key = k
             json = CampoData.make(tasks, golf: GolfStats.load().games, phone: .current()).json
@@ -561,17 +623,17 @@ struct CampoWidget: View {
                 if let image = CampoSnapshot.image {
                     Image(nsImage: image).resizable()
                 } else {
-                    note("La mappa non è entrata nello snapshot.", style)
+                    note(L("The map didn't make it into the snapshot.", "La mappa non è entrata nello snapshot."), style)
                 }
             } else if let page = CampoPage.url {
                 CampoMapView(page: page, json: cache.json(for: model.all))
             } else {
-                note("La mappa non c'è in questa build: rifalla con widget/build.sh.", style)
+                note(L("The map isn't in this build: rebuild it with widget/build.sh.", "La mappa non c'è in questa build: rifalla con widget/build.sh."), style)
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: DashMetrics.radius, style: .continuous))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Il campo, la mappa del gioco delle stime")
+        .accessibilityLabel(L("The Course, the map of the estimates game", "Il campo, la mappa del gioco delle stime"))
     }
 
     private func note(_ text: String, _ style: CampoStyle) -> some View {

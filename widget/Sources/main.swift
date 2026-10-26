@@ -11,6 +11,9 @@ import SwiftUI
 //                                   render the panel to a PNG (example tasks, the four celebrations,
 //                                   the short panel, the 69 dots), then exit
 //   TaskETA --dashboard-snapshot FILE.png [--dark]   render the dashboard from the real index, then exit
+//   TaskETA --switch-snapshot BASE   the panel in a window, in English then after a live switch to Italian
+//                                   (BASE-en.png, BASE-it.png; nothing saved), then exit
+//   TASKETA_LANG=en|it TaskETA …    any run in that language, without touching the saved choice
 //   TaskETA --touchbar-snapshot F.png  render the full Touch Bar with demo tasks, then exit
 //   TaskETA --touchbar-demo         the running app shows the Touch Bar demo for a minute, then exit
 //   TaskETA --phone-script          write the iPhone script to iCloud Drive > Scriptable, then exit
@@ -47,6 +50,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !AppDelegate.takeInstanceLock() {
             NSApp.terminate(nil) // already running
             return
+        }
+        Loc.shared.start()
+        NotificationCenter.default.addObserver(forName: Loc.changed, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { NSApp.mainMenu = self?.mainMenu() }
         }
         let panel = PanelController(store: store) { [weak self] in self?.prefs.panelVisible = false }
         prefs.onPanel = { visible in visible ? panel.show() : panel.hide() }
@@ -121,24 +128,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return item
         }
         _ = submenu("TaskETA", [
-            item("Apri la dashboard", #selector(openDashboard), "d", target: self),
-            item("Impostazioni…", #selector(openSettings), ",", target: self),
+            item(L("Open the dashboard", "Apri la dashboard"), #selector(openDashboard), "d", target: self),
+            item(L("Settings…", "Impostazioni…"), #selector(openSettings), ",", target: self),
             .separator(),
-            item("Nascondi TaskETA", #selector(NSApplication.hide(_:)), "h"),
-            item("Esci da TaskETA", #selector(NSApplication.terminate(_:)), "q"),
+            item(L("Hide TaskETA", "Nascondi TaskETA"), #selector(NSApplication.hide(_:)), "h"),
+            item(L("Quit TaskETA", "Esci da TaskETA"), #selector(NSApplication.terminate(_:)), "q"),
         ])
-        _ = submenu("Modifica", [
-            item("Annulla", Selector(("undo:")), "z"),
-            item("Ripeti", Selector(("redo:")), "Z"),
+        _ = submenu(L("Edit", "Modifica"), [
+            item(L("Undo", "Annulla"), Selector(("undo:")), "z"),
+            item(L("Redo", "Ripeti"), Selector(("redo:")), "Z"),
             .separator(),
-            item("Taglia", #selector(NSText.cut(_:)), "x"),
-            item("Copia", #selector(NSText.copy(_:)), "c"),
-            item("Incolla", #selector(NSText.paste(_:)), "v"),
-            item("Seleziona tutto", #selector(NSText.selectAll(_:)), "a"),
+            item(L("Cut", "Taglia"), #selector(NSText.cut(_:)), "x"),
+            item(L("Copy", "Copia"), #selector(NSText.copy(_:)), "c"),
+            item(L("Paste", "Incolla"), #selector(NSText.paste(_:)), "v"),
+            item(L("Select All", "Seleziona tutto"), #selector(NSText.selectAll(_:)), "a"),
         ])
-        NSApp.windowsMenu = submenu("Finestra", [
-            item("Riduci", #selector(NSWindow.performMiniaturize(_:)), "m"),
-            item("Chiudi", #selector(NSWindow.performClose(_:)), "w"),
+        NSApp.windowsMenu = submenu(L("Window", "Finestra"), [
+            item(L("Minimize", "Riduci"), #selector(NSWindow.performMiniaturize(_:)), "m"),
+            item(L("Close", "Chiudi"), #selector(NSWindow.performClose(_:)), "w"),
         ])
         return main
     }
@@ -173,6 +180,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             "panel visible=\(panel.panel.isVisible) level=\(panel.panel.level.rawValue) frame=\(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height))",
             "celebrations \(store.celebrations.values.map { "\($0.outcome)" }.sorted())",
             "list shown=\(min(store.pageLimit, store.groups.count)) of \(store.groups.count) hidden_tests=\(store.hiddenAutomated)",
+            MainActor.assumeIsolated { touchBar?.stateForDebug } ?? "touchbar none",
         ]
         for item in store.visible {
             let est = item.estimate.map { clock($0) } ?? "-"
@@ -228,6 +236,13 @@ enum Snapshot {
 @MainActor
 enum SelfTest {
     static func run() -> Bool {
+        let failures = Loc.testing(.it) { checks() } + Loc.testing(.en) { englishChecks() }
+        print(failures.isEmpty ? "selftest ok" : "selftest failed: " + failures.joined(separator: "; "))
+        return failures.isEmpty
+    }
+
+    /// The checks, in Italian where they read text (as they were written).
+    private static func checks() -> [String] {
         var failures: [String] = []
         func check(_ ok: Bool, _ what: String) { if !ok { failures.append(what) } }
 
@@ -366,7 +381,8 @@ enum SelfTest {
         // The iPhone script, as the app writes it to iCloud: every blank filled in.
         if let script = PhoneScript.text(token: "tok123") {
             check(!script.contains("\"__TASKETA_URL__\"") && !script.contains("\"__TASKETA_IP_URL__\"")
-                  && !script.contains("\"__TASKETA_TOKEN__\"") && script.contains("\"tok123\""), "iPhone script filled in")
+                  && !script.contains("\"__TASKETA_TOKEN__\"") && script.contains("\"tok123\"")
+                  && script.contains("LANG_SET = \"it\""), "iPhone script filled in")
         }
 
         // The gems: one per outcome, points with the streak, the levels, the round of 18.
@@ -401,8 +417,35 @@ enum SelfTest {
         failures += GameMoodTest.failures()
         failures += MineTest.failures()
 
-        print(failures.isEmpty ? "selftest ok" : "selftest failed: " + failures.joined(separator: "; "))
-        return failures.isEmpty
+        return failures
+    }
+
+    /// The same texts in English, the base language.
+    private static func englishChecks() -> [String] {
+        var failures: [String] = []
+        func check(_ ok: Bool, _ what: String) { if !ok { failures.append("en: " + what) } }
+        let n = 3
+        let text: LText = "\(n) running"
+        check(text.template == "{1} running" && text.text == "3 running", "template of a text")
+        check(L("\(n) running", "\(n) in corso") == "3 running", "the English text")
+        check(Loc.testing(.it) { L("\(n) running", "\(n) in corso") } == "3 in corso", "the Italian text")
+        check(timesText(2.5) == "×2.5" && timesText(6.04) == "×6", "times text")
+        let now = Date().timeIntervalSince1970
+        let task = LiveTask(session: "s", cwd: "acme", transcript: nil, prompt: "p", startTs: now - 100,
+                            model: "opus-5-5", effort: "high", modelKnown: true, category: nil, estimateS: 30,
+                            estimateLabel: "~1 min", lowS: 20, highS: 45, estimateMin: nil, idleS: 0,
+                            status: "running", endTs: nil, durS: nil)
+        check(TaskItem(id: "l", data: task, quiet: 1).overrunText(at: now) == "+1 min over the estimate (×3.3)", "overrun")
+        check(TaskItem(id: "h", data: task, quiet: 1).shownName(hidePrompts: true) == "Task in acme", "hidden name")
+        check(TaskItem(id: "w", data: task, quiet: 1, input: InputMarker(kind: "plan", detail: nil, ts: now)).waitingText
+              == "plan to approve", "waiting text")
+        check(Celebration(outcome: .slower, start: now, delta: 610, estimate: 120).detail == "+10 min (×6.1)", "detail")
+        check(Outcome.exact.stamp == "🤌 Chef's kiss" && Outcome.onTime.stamp == "🎉 GG", "stamps")
+        check(NotifyMode.watching.label == "With the widget in view", "notify mode")
+        check(Loc.decimal(2.5) == "2.5" && Loc.testing(.it) { Loc.decimal(2.5) } == "2,5", "decimals")
+        check(Loc.integer(12345) == "12,345" && Loc.testing(.it) { Loc.integer(12345) } == "12.345", "thousands")
+        check(LangChoice.en.resolved == .en && LangChoice.it.resolved == .it && LangChoice.it.label == "Italiano", "choices")
+        return failures
     }
 }
 
@@ -420,10 +463,10 @@ extension TaskStore {
                                             durS: dur), quiet: nil)
         }
         let items = [
-            done("c1", "Rifai l'icona dell'app", est: 600, low: 300, high: 1200, dur: 160, end: 10),
-            done("c2", "Aggiungi i filtri alla tabella", est: 300, low: 180, high: 600, dur: 420, end: 20),
-            done("c3", "Correggi il bug del login", est: 240, low: 150, high: 400, dur: 236, end: 30),
-            done("c4", "Migra il database a Postgres", est: 120, low: 68, high: 150, dur: 730, end: 40),
+            done("c1", L("Redo the app icon", "Rifai l'icona dell'app"), est: 600, low: 300, high: 1200, dur: 160, end: 10),
+            done("c2", L("Add filters to the table", "Aggiungi i filtri alla tabella"), est: 300, low: 180, high: 600, dur: 420, end: 20),
+            done("c3", L("Fix the login bug", "Correggi il bug del login"), est: 240, low: 150, high: 400, dur: 236, end: 30),
+            done("c4", L("Move the database to Postgres", "Migra il database a Postgres"), est: 120, low: 68, high: 150, dur: 730, end: 40),
         ]
         let store = TaskStore(demoItems: items, now: now)
         let starts: [String: Double] = ["c1": 0.75, "c2": 1.1, "c3": 0.55, "c4": 1.2]
@@ -447,36 +490,36 @@ extension TaskStore {
                      idleS: 0, status: status, endTs: end.map { now - $0 }, durS: dur)
         }
         let items = [
-            TaskItem(id: "a", data: task("Aggiungi il tema scuro alla pagina impostazioni", "acme-web", "opus-5-5",
+            TaskItem(id: "a", data: task(L("Add dark mode to the settings page", "Aggiungi il tema scuro alla pagina impostazioni"), "acme-web", "opus-5-5",
                                          "high", start: 75, est: 120, low: 68, high: 150, session: "s1"), quiet: 4),
-            TaskItem(id: "a2", data: task("Sistema il colore dei bottoni", "acme-web", "opus-5-5", "high",
+            TaskItem(id: "a2", data: task(L("Fix the colour of the buttons", "Sistema il colore dei bottoni"), "acme-web", "opus-5-5", "high",
                                           start: 700, est: 60, low: 40, high: 90, status: "done", dur: 150,
                                           end: 540, declared: 1, session: "s1"), quiet: nil),
-            TaskItem(id: "a3", data: task("Rinomina i componenti del form", "acme-web", "opus-5-5", "high",
+            TaskItem(id: "a3", data: task(L("Rename the form components", "Rinomina i componenti del form"), "acme-web", "opus-5-5", "high",
                                           start: 1100, est: 90, low: 50, high: 150, status: "done", dur: 55,
                                           end: 1040, declared: 2, session: "s1"), quiet: nil),
-            TaskItem(id: "b", data: task("Correggi il test di login instabile", "acme-api", "sonnet-5-5", "medium",
+            TaskItem(id: "b", data: task(L("Fix the flaky login test", "Correggi il test di login instabile"), "acme-api", "sonnet-5-5", "medium",
                                          start: 170, est: 140, low: 90, high: 260, session: "s2"), quiet: 10),
-            TaskItem(id: "c", data: task("Confronta tre app per prendere appunti", "notes", "opus-5-5", "xhigh",
+            TaskItem(id: "c", data: task(L("Compare three note-taking apps", "Confronta tre app per prendere appunti"), "notes", "opus-5-5", "xhigh",
                                          start: 1500, est: 600, low: 300, high: 1200, session: "s3"), quiet: 20),
-            TaskItem(id: "d", data: task("Converti la cartella delle foto in WebP", "photos", "opus-5-5", "high",
+            TaskItem(id: "d", data: task(L("Convert the photos folder to WebP", "Converti la cartella delle foto in WebP"), "photos", "opus-5-5", "high",
                                          start: 2400, est: 300, low: 180, high: 600, session: "s4"), quiet: 1250),
-            TaskItem(id: "e", data: task("Scrivi le note di rilascio della v2.1", "acme-web", "opus-5-5", "high",
+            TaskItem(id: "e", data: task(L("Write the release notes for v2.1", "Scrivi le note di rilascio della v2.1"), "acme-web", "opus-5-5", "high",
                                          start: 900, est: 60, low: 40, high: 90, status: "done", dur: 130,
                                          end: 600, declared: 1, session: "s5"), quiet: nil),
-            TaskItem(id: "f", data: task("Disegna un logo semplice per la newsletter", "newsletter", "opus-5-5",
+            TaskItem(id: "f", data: task(L("Draw a simple logo for the newsletter", "Disegna un logo semplice per la newsletter"), "newsletter", "opus-5-5",
                                          "xhigh", start: 400, est: 240, low: 150, high: 400, status: "done",
                                          dur: 95, end: 300, declared: 4, session: "s6"), quiet: nil,
                      input: InputMarker(kind: "reply", detail: "", ts: now - 300)),
             TaskItem(id: "g", data: {
-                var t = task("Lancia i test su tre versioni di Python", "acme-api", "opus-5-5", "high",
+                var t = task(L("Run the tests on three Python versions", "Lancia i test su tre versioni di Python"), "acme-api", "opus-5-5", "high",
                              start: 1300, est: 1200, low: 700, high: 2000, status: "background", end: 1250,
                              session: "s7")
                 t.idleS = 0
-                t.bgJobs = ["Test in background"]
+                t.bgJobs = [L("Tests in the background", "Test in background")]
                 return t
             }(), quiet: 1250),
-            TaskItem(id: "h", data: task("Riassumi gli appunti della riunione di ieri", "notes", "sonnet-5-5",
+            TaskItem(id: "h", data: task(L("Summarise yesterday's meeting notes", "Riassumi gli appunti della riunione di ieri"), "notes", "sonnet-5-5",
                                          "medium", start: 2000, est: 40, low: 25, high: 70, status: "done", dur: 35,
                                          end: 1960, declared: nil, session: "s8"), quiet: nil),
         ]
@@ -516,7 +559,7 @@ if args.contains("--course-report") {
     let started = Date()
     let engine = CampoNow.shared.engine()
     print(engine.report)
-    print(String(format: "(letto e calcolato in %.0f ms)", Date().timeIntervalSince(started) * 1000))
+    print(String(format: L("(read and worked out in %.0f ms)", "(letto e calcolato in %.0f ms)"), Date().timeIntervalSince(started) * 1000))
     exit(0)
 }
 if args.contains("--selftest") {
@@ -562,12 +605,12 @@ if let i = args.firstIndex(of: "--touchbar-snapshot"), i + 1 < args.count {
             view.addSubview(label)
         }
         view.addSubview(controller.snapshotView())
-        caption("Come si apre: 4 sessioni, la quinta spunta a destra", NSRect(x: 60, y: 33, width: 738, height: 14), .left)
+        caption(L("As it opens: 4 sessions, the fifth peeks out on the right", "Come si apre: 4 sessioni, la quinta spunta a destra"), NSRect(x: 60, y: 33, width: 738, height: 14), .left)
         let swiped = controller.snapshotView()
         swiped.showNext(animated: false)
         swiped.frame.origin.y = 52
         view.addSubview(swiped)
-        caption("Dopo uno swipe verso sinistra (o un tocco su +N)", NSRect(x: 60, y: 85, width: 738, height: 14), .left)
+        caption(L("After a swipe to the left (or a tap on +N)", "Dopo uno swipe verso sinistra (o un tocco su +N)"), NSRect(x: 60, y: 85, width: 738, height: 14), .left)
         let step = (1085 - 100) / CGFloat(states.count - 1)
         for (n, (text, model)) in states.enumerated() {
             let x = CGFloat(n) * step
@@ -600,6 +643,34 @@ if let i = args.firstIndex(of: "--dashboard-snapshot"), i + 1 < args.count {
         guard let cg = renderer.cgImage,
               let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) else { return false }
         return (try? png.write(to: URL(fileURLWithPath: args[i + 1]))) != nil
+    }
+    exit(ok ? 0 : 1)
+}
+if let i = args.firstIndex(of: "--switch-snapshot"), i + 1 < args.count {
+    // The panel in a window in English, then the same window after a live switch to Italian (nothing
+    // saved): BASE-en.png and BASE-it.png, to check that an open window follows the language.
+    _ = NSApplication.shared
+    let ok = MainActor.assumeIsolated { () -> Bool in
+        Loc.shared.preview(.en)
+        let host = NSHostingView(rootView: PanelView(store: TaskStore.demo(), scrolls: false))
+        let window = NSWindow(contentRect: NSRect(x: -5000, y: -5000, width: 350, height: 900),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        window.orderFront(nil)
+        func shot(_ lang: Lang) -> Bool {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+            host.setFrameSize(host.fittingSize)
+            host.layoutSubtreeIfNeeded()
+            guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return false }
+            host.cacheDisplay(in: host.bounds, to: rep)
+            guard let png = rep.representation(using: .png, properties: [:]) else { return false }
+            return (try? png.write(to: URL(fileURLWithPath: args[i + 1] + "-\(lang.rawValue).png"))) != nil
+        }
+        let en = shot(.en)
+        Loc.shared.preview(.it)
+        let it = shot(.it)
+        window.orderOut(nil)
+        return en && it
     }
     exit(ok ? 0 : 1)
 }

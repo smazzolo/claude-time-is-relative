@@ -220,7 +220,7 @@ struct CampoLock: View {
             ctx.stroke(body, with: .color(s.ink), lineWidth: 1.6)
         }
         .frame(width: size, height: size * 21 / 18)
-        .accessibilityLabel("chiuso")
+        .accessibilityLabel(L("locked", "chiuso"))
     }
 }
 
@@ -244,9 +244,9 @@ enum CampoMinigolf: CaseIterable {
 
     var name: String {
         switch self {
-        case .prato: return "Prato"
-        case .ghiaccio: return "Campo ghiacciato"
-        case .biliardo: return "Biliardo"
+        case .prato: return L("Lawn", "Prato")
+        case .ghiaccio: return L("Ice course", "Campo ghiacciato")
+        case .biliardo: return L("Billiards", "Biliardo")
         }
     }
 
@@ -261,9 +261,12 @@ enum CampoMinigolf: CaseIterable {
 
     var what: String {
         switch self {
-        case .prato: return "Il minigolf dietro il pallino: par 3, sponde da 50 punti."
-        case .ghiaccio: return "La pallina scivola: rallenta poco, rimbalza di più, si ferma tardi."
-        case .biliardo: return "Sei buche, agli angoli e a metà dei lati lunghi: conta solo di sponda."
+        case .prato: return L("The mini golf behind the dot: par 3, cushions worth 50 points.",
+                              "Il minigolf dietro il pallino: par 3, sponde da 50 punti.")
+        case .ghiaccio: return L("The ball slides: it barely slows down, bounces more, stops late.",
+                                 "La pallina scivola: rallenta poco, rimbalza di più, si ferma tardi.")
+        case .biliardo: return L("Six holes, in the corners and halfway along the long sides: only bank shots count.",
+                                 "Sei buche, agli angoli e a metà dei lati lunghi: conta solo di sponda.")
         }
     }
 }
@@ -288,7 +291,7 @@ struct CampoCourseDrawing: View {
         }
         .frame(width: 118, height: 64)
         .accessibilityElement()
-        .accessibilityLabel("\(course.name), \(open ? "aperto" : "chiuso")")
+        .accessibilityLabel(open ? L("\(course.name), open", "\(course.name), aperto") : L("\(course.name), locked", "\(course.name), chiuso"))
     }
 
     private func drawing(_ s: CampoStyle) -> some View {
@@ -387,7 +390,7 @@ struct CampoShots: View {
                     ZStack { Rectangle().strokeBorder(s.ink, lineWidth: 1.1); Rectangle().strokeBorder(s.ink, lineWidth: 1).padding(3) }
                 }
             }
-            .accessibilityLabel("\(shots) \(shots == 1 ? "tiro" : "tiri")")
+            .accessibilityLabel(L(shots == 1 ? "1 shot" : "\(shots) shots", "\(shots) \(shots == 1 ? "tiro" : "tiri")"))
     }
 }
 
@@ -446,7 +449,7 @@ struct CampoPlaque: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(title), \(earned ? "vinto" : "da vincere"): \(how)")
+        .accessibilityLabel(earned ? L("\(title), won: \(how)", "\(title), vinto: \(how)") : L("\(title), not won yet: \(how)", "\(title), da vincere: \(how)"))
     }
 }
 

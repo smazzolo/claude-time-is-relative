@@ -37,7 +37,7 @@ struct RunningDot: View {
     var body: some View {
         let badge = HStack(spacing: 3) {
             dot.offset(drag)
-            Text("in corso")
+            Text(L("running", "in corso"))
         }
         .foregroundStyle(Color.green)
         if let onDot {
@@ -45,7 +45,7 @@ struct RunningDot: View {
                 .contentShape(Rectangle())
                 .gesture(press(onDot))
                 .reportsClickFrame()
-                .help(golf != nil ? "Tienimi premuto e tira, come una fionda" : "")
+                .help(golf != nil ? L("Hold me down and pull, like a slingshot", "Tienimi premuto e tira, come una fionda") : "")
         } else {
             badge
         }

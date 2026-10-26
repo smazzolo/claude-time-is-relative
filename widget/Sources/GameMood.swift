@@ -25,29 +25,34 @@ enum GameMood: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .miniera: return "Miniera"
-        case .minigolf: return "Minigolf"
+        case .miniera: return L("The Mine", "Miniera")
+        case .minigolf: return L("Mini golf", "Minigolf")
         }
     }
 
     /// What it looks like, for the setting.
     var about: String {
         switch self {
-        case .miniera: return "In stile Minecraft: ogni stima è un colpo di piccone, dal diamante alla carne marcia, e con 9 diamanti fai un blocco."
-        case .minigolf: return "Extra: hole in one, birdie, par e bogey su uno scorecard da golf, con i punti e i giri da 18."
+        case .miniera:
+            return L("Minecraft style: every estimate is a stroke of the pickaxe, from diamond to rotten flesh, and 9 diamonds make a block.",
+                     "In stile Minecraft: ogni stima è un colpo di piccone, dal diamante alla carne marcia, e con 9 diamanti fai un blocco.")
+        case .minigolf:
+            return L("Extra: hole in one, birdie, par and bogey on a golf scorecard, with points and rounds of 18.",
+                     "Extra: hole in one, birdie, par e bogey su uno scorecard da golf, con i punti e i giri da 18.")
         }
     }
 
     /// The card in the dashboard.
     var cardTitle: String {
         switch self {
-        case .miniera: return "La miniera"
-        case .minigolf: return "Lo scorecard"
+        case .miniera: return L("The Mine", "La miniera")
+        case .minigolf: return L("The scorecard", "Lo scorecard")
         }
     }
 
     var cardSubtitle: String {
-        self == .miniera ? "Ogni stima centrata è un diamante, 9 fanno un blocco" : "Ogni task è una buca, la stima di Claude è il par"
+        self == .miniera ? L("Every spot-on estimate is a diamond, 9 make a block", "Ogni stima centrata è un diamante, 9 fanno un blocco")
+            : L("Every task is a hole, Claude's estimate is par", "Ogni task è una buca, la stima di Claude è il par")
     }
 
     /// A result's name: «Birdie» or «Zaffiro».
@@ -67,18 +72,18 @@ enum GameMood: String, CaseIterable, Identifiable {
     }
 
     /// A result at par or better, singular and plural: «buca buona», «gemma».
-    var good: String { self == .minigolf ? "buca buona" : "gemma" }
-    var goods: String { self == .minigolf ? "buche buone" : "gemme" }
+    var good: String { self == .minigolf ? L("good hole", "buca buona") : L("gem", "gemma") }
+    var goods: String { self == .minigolf ? L("good holes", "buche buone") : L("gems", "gemme") }
     /// A result past the range: «bogey», «sasso».
-    var bad: String { self == .minigolf ? "bogey" : "sasso" }
-    var bads: String { self == .minigolf ? "bogey" : "sassi" }
+    var bad: String { self == .minigolf ? L("bogey", "bogey") : L("pebble", "sasso") }
+    var bads: String { self == .minigolf ? L("bogeys", "bogey") : L("pebbles", "sassi") }
 
     /// «1 buca buona», «12 buche buone»; «1 gemma», «12 gemme».
     func goods(_ n: Int) -> String { "\(n) \(n == 1 ? good : goods)" }
     func bads(_ n: Int) -> String { "\(n) \(n == 1 ? bad : bads)" }
 
     /// The row of the score card under the hole numbers.
-    var rowLabel: String { self == .minigolf ? "Esito" : "Gemma" }
+    var rowLabel: String { self == .minigolf ? L("Result", "Esito") : L("Gem", "Gemma") }
 
     /// The score against par, in this mood's names.
     var parLine: String {
@@ -87,8 +92,8 @@ enum GameMood: String, CaseIterable, Identifiable {
 
     var perDayTitle: String {
         switch self {
-        case .minigolf: return "BUCHE PER GIORNO, ULTIME 2 SETTIMANE"
-        case .miniera: return "GEMME PER GIORNO, ULTIME 2 SETTIMANE"
+        case .minigolf: return L("HOLES PER DAY, LAST 2 WEEKS", "BUCHE PER GIORNO, ULTIME 2 SETTIMANE")
+        case .miniera: return L("GEMS PER DAY, LAST 2 WEEKS", "GEMME PER GIORNO, ULTIME 2 SETTIMANE")
         }
     }
 
@@ -153,7 +158,7 @@ struct ScoreMarkView: View {
             }
         }
         .frame(width: size, height: size)
-        .accessibilityLabel(gem.map(\.hole) ?? "buca da giocare")
+        .accessibilityLabel(gem.map(\.hole) ?? L("hole to play", "buca da giocare"))
     }
 }
 
@@ -165,7 +170,7 @@ struct GameMoodPicker: View {
     var body: some View {
         let mood = GameMood(rawValue: moodRaw) ?? .fallback
         VStack(alignment: .leading, spacing: 4) {
-            Picker("Mood del gioco", selection: $moodRaw) {
+            Picker(L("Game mood", "Mood del gioco"), selection: $moodRaw) {
                 ForEach(GameMood.allCases) { Text($0.title).tag($0.rawValue) }
             }
             .pickerStyle(.segmented)
@@ -180,11 +185,18 @@ enum GameMoodTest {
     static func failures() -> [String] {
         var out: [String] = []
         func check(_ ok: Bool, _ what: String) { if !ok { out.append(what) } }
-        check(GameMood.minigolf.name(.diamond) == "Hole in one" && GameMood.miniera.name(.diamond) == "Diamante", "mood names")
-        check(GameMood.minigolf.goods(1) == "1 buca buona" && GameMood.minigolf.goods(3) == "3 buche buone", "mood minigolf goods")
-        check(GameMood.miniera.goods(1) == "1 gemma" && GameMood.miniera.bads(2) == "2 sassi", "mood miniera words")
-        check(GameMood.minigolf.parLine == "hole in one −2, birdie −1, par 0, bogey +1", "mood par line")
-        check(GameMood.miniera.parLine == "diamante −2, zaffiro −1, smeraldo 0, sasso +1", "mood gemme par line")
+        Loc.testing(.it) {
+            check(GameMood.minigolf.name(.diamond) == "Hole in one" && GameMood.miniera.name(.diamond) == "Diamante", "mood names")
+            check(GameMood.minigolf.goods(1) == "1 buca buona" && GameMood.minigolf.goods(3) == "3 buche buone", "mood minigolf goods")
+            check(GameMood.miniera.goods(1) == "1 gemma" && GameMood.miniera.bads(2) == "2 sassi", "mood miniera words")
+            check(GameMood.minigolf.parLine == "hole in one −2, birdie −1, par 0, bogey +1", "mood par line")
+            check(GameMood.miniera.parLine == "diamante −2, zaffiro −1, smeraldo 0, sasso +1", "mood gemme par line")
+        }
+        Loc.testing(.en) {
+            check(GameMood.minigolf.goods(1) == "1 good hole" && GameMood.minigolf.bads(2) == "2 bogeys"
+                  && GameMood.miniera.goods(3) == "3 gems" && GameMood.miniera.bads(1) == "1 pebble", "mood words in English")
+            check(GameMood.miniera.cardTitle == "The Mine" && GameMood.minigolf.title == "Mini golf", "mood titles in English")
+        }
         check(GameMood(rawValue: "gemme") == nil && GameMood.fallback == .miniera, "mood fallback: the old gemme reads as miniera")
         return out
     }

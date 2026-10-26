@@ -147,16 +147,16 @@ struct StateBadge: View {
         Group {
             switch item.state {
             case .waiting:
-                Label("ti aspetta", systemImage: "hand.raised.fill").foregroundStyle(Color.orange)
+                Label(L("needs you", "ti aspetta"), systemImage: "hand.raised.fill").foregroundStyle(Color.orange)
             case .running:
                 // The dot is an easter egg (see DotFeedback.swift and TaskStore.tapDot).
                 RunningDot(dotClicks: dotClicks, onDot: onDot, golf: golf, onUnlock: onUnlock, run: dotRun)
             case .background:
-                Label("in background", systemImage: "hourglass").foregroundStyle(Color.secondary)
+                Label(L("in background", "in background"), systemImage: "hourglass").foregroundStyle(Color.secondary)
             case .stale:
-                Label("fermo", systemImage: "pause.circle").foregroundStyle(Color.secondary)
+                Label(L("stalled", "fermo"), systemImage: "pause.circle").foregroundStyle(Color.secondary)
             case .done:
-                Label("fatto", systemImage: "checkmark").foregroundStyle(Color.secondary)
+                Label(L("done", "fatto"), systemImage: "checkmark").foregroundStyle(Color.secondary)
             }
         }
         .font(.system(size: 10.5, weight: .semibold))
@@ -183,7 +183,7 @@ struct DoneButton: View {
     var body: some View {
         HStack(spacing: 3) {
             Image(systemName: hover ? "xmark" : (stale ? "pause.circle" : "checkmark")).imageScale(.small)
-            Text(hover ? "togli" : (stale ? "fermo" : "fatto"))
+            Text(hover ? L("remove", "togli") : (stale ? L("stalled", "fermo") : L("done", "fatto")))
         }
         .font(.system(size: 10.5, weight: .semibold))
         .foregroundStyle(hover ? Color.primary : Color.secondary)
@@ -194,7 +194,7 @@ struct DoneButton: View {
         .contentShape(Capsule())
         .onHover { hover = $0 }
         .onTapGesture(perform: action)
-        .help("Togli dalla lista")
+        .help(L("Remove from the list", "Togli dalla lista"))
         .accessibilityAddTraits(.isButton)
         .fixedSize()
         .reportsClickFrame()
@@ -226,7 +226,7 @@ struct TitleLink: View {
                 .contentShape(Rectangle())
                 .onHover { hover = $0 }
                 .onTapGesture { openChat(url) }
-                .help(help.isEmpty ? "Apri la chat" : "Apri la chat\n\(help)")
+                .help(help.isEmpty ? L("Open the chat", "Apri la chat") : L("Open the chat\n\(help)", "Apri la chat\n\(help)"))
                 .accessibilityAddTraits(.isLink)
                 .reportsClickFrame()
         } else {
@@ -254,7 +254,7 @@ struct TaskRow: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 TitleLink(text: item.shownName(hidePrompts: hidePrompts), url: item.chatURL,
-                          help: hidePrompts ? "" : item.data.prompt.map { "Ultimo prompt: \($0)" } ?? "")
+                          help: hidePrompts ? "" : item.data.prompt.map { L("Last prompt: \($0)", "Ultimo prompt: \($0)") } ?? "")
                 Spacer(minLength: 4)
                 if let onClose, item.state == .done || item.state == .stale {
                     if let drop = drops.drops[item.key] {
@@ -278,7 +278,7 @@ struct TaskRow: View {
                 Text(item.modelText)
                     .foregroundStyle(.tertiary)
                     .help(item.data.modelKnown == false
-                          ? "Modello presunto: la sessione non aveva ancora risposto" : "")
+                          ? L("Model guessed: the session had not replied yet", "Modello presunto: la sessione non aveva ancora risposto") : "")
                 Spacer(minLength: 4)
                 if let note = note {
                     let flagged = over && item.state != .stale
@@ -303,14 +303,14 @@ struct TaskRow: View {
     }
 
     private func leading(_ elapsed: Double) -> String {
-        item.state == .done ? "reale \(clock(elapsed))" : clock(elapsed)
+        item.state == .done ? L("actual \(clock(elapsed))", "reale \(clock(elapsed))") : clock(elapsed)
     }
 
     /// The range only while the task is within its estimate: past it, the stripes tell the story.
     private func trailing(over: Bool) -> String {
-        guard let est = item.estimateText else { return "senza stima" }
-        if item.state != .done, !over, let r = item.rangeText { return "stima \(est) (\(r))" }
-        return "stima \(est)"
+        guard let est = item.estimateText else { return L("no estimate", "senza stima") }
+        if item.state != .done, !over, let r = item.rangeText { return L("est. \(est) (\(r))", "stima \(est) (\(r))") }
+        return L("est. \(est)", "stima \(est)")
     }
 
     private var note: String? {
@@ -322,13 +322,14 @@ struct TaskRow: View {
         case .background:
             if let over = item.overrunText(at: now) { return over }
             let jobs = item.data.bgJobs ?? []
-            guard !hidePrompts, let first = jobs.first, !first.isEmpty else { return "job in background" }
-            return jobs.count == 1 ? first : "\(jobs.count) job: \(first)…"
+            guard !hidePrompts, let first = jobs.first, !first.isEmpty else { return L("background jobs", "job in background") }
+            return jobs.count == 1 ? first : L("\(jobs.count) jobs: \(first)…", "\(jobs.count) job: \(first)…")
         case .stale:
-            return "fermo da \(clock(item.quiet ?? 0))"
+            return L("stalled for \(clock(item.quiet ?? 0))", "fermo da \(clock(item.quiet ?? 0))")
         case .done:
             let end = Date(timeIntervalSince1970: item.data.endTs ?? item.data.startTs)
-            let at = "alle " + end.formatted(date: .omitted, time: .shortened)
+            let time = end.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: Loc.locale))
+            let at = L("at \(time)", "alle \(time)")
             return item.overrunText(at: now, short: true).map { "\($0), \(at)" } ?? at
         }
     }
@@ -352,7 +353,7 @@ struct CompactRow: View {
         let over = item.overrunText(at: now, short: true)
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Text(hidePrompts ? "Richiesta precedente" : (item.data.prompt ?? "…"))
+                Text(hidePrompts ? L("Earlier request", "Richiesta precedente") : (item.data.prompt ?? "…"))
                     .font(.system(size: 10.5))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -369,7 +370,7 @@ struct CompactRow: View {
     }
 
     private func times(_ elapsed: Double, over: String?) -> String {
-        let base = item.estimateText.map { "\(clock(elapsed)) su \($0)" } ?? clock(elapsed)
+        let base = item.estimateText.map { L("\(clock(elapsed)) of \($0)", "\(clock(elapsed)) su \($0)") } ?? clock(elapsed)
         return over.map { "\(base)  \($0)" } ?? base
     }
 }
@@ -441,11 +442,11 @@ struct GroupView: View {
     }
 
     private func earlierTitle(_ open: Bool) -> String {
-        if open { return "Nascondi le richieste precedenti" }
+        if open { return L("Hide the earlier requests", "Nascondi le richieste precedenti") }
         let n = group.earlier.count
         let total = group.earlier.reduce(0) { $0 + $1.elapsed(at: store.now) }
-        return n == 1 ? "1 richiesta precedente, \(clock(total))"
-            : "\(n) richieste precedenti, \(clock(total)) in tutto"
+        return n == 1 ? L("1 earlier request, \(clock(total))", "1 richiesta precedente, \(clock(total))")
+            : L("\(n) earlier requests, \(clock(total)) in all", "\(n) richieste precedenti, \(clock(total)) in tutto")
     }
 }
 
@@ -500,7 +501,7 @@ struct TaskList: View {
             header
             if playing { GolfBoardSlot(game: golf, slot: "alto") }
             if groups.isEmpty {
-                Text("Nessun task nell'ultima ora: appena Claude lavora, compare qui.")
+                Text(L("No tasks in the last hour: as soon as Claude works, it shows up here.", "Nessun task nell'ultima ora: appena Claude lavora, compare qui."))
                     .font(.system(size: 11))
                     .foregroundStyle(.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -536,21 +537,21 @@ struct TaskList: View {
         HStack(spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: "timer").font(.system(size: 11, weight: .semibold))
-                Text("Task di Claude Code").font(.system(size: 11.5, weight: .semibold))
+                Text(L("Claude Code tasks", "Task di Claude Code")).font(.system(size: 11.5, weight: .semibold))
                 Spacer()
             }
             .contentShape(Rectangle())
             // Not count: 2: in a list opened by hovering the first click only wakes the app up, and
             // SwiftUI waited for a third. The system's click count knows the double click.
             .onTapGesture { if (NSApp.currentEvent?.clickCount ?? 1) >= 2 { DashboardController.shared.show() } }
-            .help("Doppio clic per la dashboard")
+            .help(L("Double click for the dashboard", "Doppio clic per la dashboard"))
             if store.waitingCount > 0 {
-                Text("\(store.waitingCount) ti aspett\(store.waitingCount == 1 ? "a" : "ano")")
+                Text(L("\(store.waitingCount) need\(store.waitingCount == 1 ? "s" : "") you", "\(store.waitingCount) ti aspett\(store.waitingCount == 1 ? "a" : "ano")"))
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(Color.orange)
             }
             if store.runningCount > 0 {
-                Text("\(store.runningCount) in corso").font(.system(size: 10.5))
+                Text(L("\(store.runningCount) running", "\(store.runningCount) in corso")).font(.system(size: 10.5))
             }
             if let accessory { accessory }
         }
@@ -577,20 +578,20 @@ struct TaskList: View {
         if total > shown || (!scrolls && store.pageLimit > TaskStore.pageSize) || store.hiddenAutomated > 0 {
             HStack(spacing: 12) {
                 if total > shown {
-                    TextButton(title: "Altri \(min(TaskStore.pageSize, total - shown))") {
+                    TextButton(title: L("\(min(TaskStore.pageSize, total - shown)) more", "Altri \(min(TaskStore.pageSize, total - shown))")) {
                         store.pageLimit += TaskStore.pageSize
                     }
                 }
                 if !scrolls && store.pageLimit > TaskStore.pageSize {
-                    TextButton(title: "Mostra meno") { store.pageLimit = TaskStore.pageSize }
+                    TextButton(title: L("Show less", "Mostra meno")) { store.pageLimit = TaskStore.pageSize }
                 }
                 Spacer()
                 if store.hiddenAutomated > 0 {
-                    Text(store.hiddenAutomated == 1 ? "1 run automatica nascosta"
-                         : "\(store.hiddenAutomated) run automatiche nascoste")
+                    Text(store.hiddenAutomated == 1 ? L("1 automated run hidden", "1 run automatica nascosta")
+                         : L("\(store.hiddenAutomated) automated runs hidden", "\(store.hiddenAutomated) run automatiche nascoste"))
                         .font(.system(size: 10))
                         .foregroundStyle(.tertiary)
-                        .help("Run automatiche (claude -p): le mostri dalla rotellina delle impostazioni.")
+                        .help(L("Automated runs (claude -p): show them from the settings gear.", "Run automatiche (claude -p): le mostri dalla rotellina delle impostazioni."))
                 }
             }
             .font(.system(size: 11, weight: .medium))
@@ -647,6 +648,7 @@ struct PanelView: View {
             .coordinateSpace(name: "panel")
             .onPreferenceChange(ClickFramesKey.self) { onClickFrames($0) }
             .onPreferenceChange(HeaderFrameKey.self) { onHeaderFrame($0) }
+            .followsLanguage()
     }
 }
 
@@ -659,10 +661,10 @@ struct CompactPanel: View {
         let done = store.doneCount
         HStack(spacing: 14) {
             if store.waitingCount > 0 {
-                stat("hand.raised.fill", store.waitingCount, store.waitingCount == 1 ? "ti aspetta" : "ti aspettano", .orange)
+                stat("hand.raised.fill", store.waitingCount, store.waitingCount == 1 ? L("needs you", "ti aspetta") : L("need you", "ti aspettano"), .orange)
             }
-            stat("play.fill", store.runningCount, "in corso", Pace.green.color)
-            stat("checkmark", done, done == 1 ? "fatto" : "fatti", .secondary)
+            stat("play.fill", store.runningCount, L("running", "in corso"), Pace.green.color)
+            stat("checkmark", done, L("done", done == 1 ? "fatto" : "fatti"), .secondary)
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
@@ -670,7 +672,7 @@ struct CompactPanel: View {
         .background(GeometryReader { g in
             Color.clear.preference(key: HeaderFrameKey.self, value: g.frame(in: .named("panel")))
         })
-        .help("Clic per la lista, doppio clic per la dashboard")
+        .help(L("Click for the list, double click for the dashboard", "Clic per la lista, doppio clic per la dashboard"))
     }
 
     private func stat(_ symbol: String, _ n: Int, _ label: String, _ color: Color) -> some View {
@@ -699,6 +701,7 @@ struct MenuView: View {
         }
         .padding(16)
         .frame(width: 370)
+        .followsLanguage()
     }
 }
 
@@ -709,39 +712,39 @@ struct SettingsMenu: View {
 
     var body: some View {
         Menu {
-            Button("Apri la dashboard") { DashboardController.shared.show() }
-            Button("Impostazioni…") { SettingsController.shared.show() }
+            Button(L("Open the dashboard", "Apri la dashboard")) { DashboardController.shared.show() }
+            Button(L("Settings…", "Impostazioni…")) { SettingsController.shared.show() }
             Divider()
-            Section("Dove vederli") {
-                Toggle("Pannello sul desktop", isOn: $prefs.panelVisible)
-                Toggle("Apri la lista passando sul simbolo", isOn: $prefs.hoverOpen)
+            Section(L("Where to see it", "Dove vederli")) {
+                Toggle(L("Panel on the desktop", "Pannello sul desktop"), isOn: $prefs.panelVisible)
+                Toggle(L("Open the list by resting on the icon", "Apri la lista passando sul simbolo"), isOn: $prefs.hoverOpen)
             }
-            Section("Avvisi") {
-                Picker("Avvisi", selection: $prefs.notifyMode) {
+            Section(L("Notifications", "Avvisi")) {
+                Picker(L("Notifications", "Avvisi"), selection: $prefs.notifyMode) {
                     ForEach(NotifyMode.allCases) { Text($0.label).tag($0) }
                 }
                 .pickerStyle(.inline)
                 .labelsHidden()
-                Toggle("Quando un task finisce", isOn: $prefs.notifyDone)
+                Toggle(L("When a task finishes", "Quando un task finisce"), isOn: $prefs.notifyDone)
                     .disabled(prefs.notifyMode == .never)
-                Toggle("Quando Claude ti aspetta", isOn: $prefs.notifyWaiting)
+                Toggle(L("When Claude needs you", "Quando Claude ti aspetta"), isOn: $prefs.notifyWaiting)
                     .disabled(prefs.notifyMode == .never)
             }
-            Section("Privacy") {
-                Toggle("Nascondi prompt e titoli (condivisione schermo)", isOn: $store.hidePrompts)
-                Toggle("Mostra le run automatiche (claude -p)", isOn: $store.showAutomated)
+            Section(L("Privacy", "Privacy")) {
+                Toggle(L("Hide prompts and titles (screen sharing)", "Nascondi prompt e titoli (condivisione schermo)"), isOn: $store.hidePrompts)
+                Toggle(L("Show automated runs (claude -p)", "Mostra le run automatiche (claude -p)"), isOn: $store.showAutomated)
             }
             Divider()
-            Toggle("Apri al login", isOn: Binding(get: { prefs.loginOn }, set: { prefs.setLogin($0) }))
-            Button("Mostra la cartella dei file live") { prefs.openLiveFolder(store.dir) }
+            Toggle(L("Open at login", "Apri al login"), isOn: Binding(get: { prefs.loginOn }, set: { prefs.setLogin($0) }))
+            Button(L("Show the live files folder", "Mostra la cartella dei file live")) { prefs.openLiveFolder(store.dir) }
             Divider()
-            Button("Esci da TaskETA") { NSApp.terminate(nil) }
+            Button(L("Quit TaskETA", "Esci da TaskETA")) { NSApp.terminate(nil) }
         } label: {
             Image(systemName: "gearshape")
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("Impostazioni")
+        .help(L("Settings", "Impostazioni"))
     }
 }

@@ -99,7 +99,7 @@ final class DragView: NSView {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = NSMenu()
-        let item = NSMenuItem(title: "Nascondi il pannello", action: #selector(hide), keyEquivalent: "")
+        let item = NSMenuItem(title: L("Hide the panel", "Nascondi il pannello"), action: #selector(hide), keyEquivalent: "")
         item.target = self
         menu.addItem(item)
         return menu

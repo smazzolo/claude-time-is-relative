@@ -32,9 +32,9 @@ enum NotifyMode: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .watching: return "Con il widget a vista"
-        case .always: return "Sempre"
-        case .never: return "Mai"
+        case .watching: return L("With the widget in view", "Con il widget a vista")
+        case .always: return L("Always", "Sempre")
+        case .never: return L("Never", "Mai")
         }
     }
 }
@@ -84,7 +84,15 @@ final class Prefs: ObservableObject {
         didSet { UserDefaults.standard.set(phoneToken, forKey: "phoneToken") }
     }
     @Published private(set) var loginOn = false
-    @Published private(set) var loginNote: String?
+    /// What went wrong turning open at login on or off, and whether macOS wants an approval: kept as facts,
+    /// put in words when shown, so a language switch reaches them too.
+    @Published private var loginError: String?
+    @Published private var loginNeedsApproval = false
+    var loginNote: String? {
+        if let loginError { return L("Failed: \(loginError)", "Non riuscito: \(loginError)") }
+        return loginNeedsApproval
+            ? L("Approve it in System Settings > General > Login Items.", "Approvalo in Impostazioni di Sistema > Generali > Elementi login.") : nil
+    }
     var onPanel: ((Bool) -> Void)?
     var onPhone: ((Bool) -> Void)?
     var onTouchBar: ((Bool) -> Void)?
@@ -112,15 +120,15 @@ final class Prefs: ObservableObject {
     func setLogin(_ on: Bool) {
         let error = LoginItem.set(on)
         readLogin()
-        if let error { loginNote = "Non riuscito: \(error)" }
+        if let error { loginError = error }
         if LoginItem.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
     }
 
     private func readLogin() {
         let status = LoginItem.status
         loginOn = status == .enabled || status == .requiresApproval
-        loginNote = status == .requiresApproval
-            ? "Approvalo in Impostazioni di Sistema > Generali > Elementi login." : nil
+        loginError = nil
+        loginNeedsApproval = status == .requiresApproval
     }
 
     /// Shows the folder in the Finder. Never `open`: that would launch whatever sits at the path.

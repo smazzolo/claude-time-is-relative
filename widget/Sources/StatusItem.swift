@@ -52,6 +52,9 @@ final class StatusController: NSObject, NSPopoverDelegate {
         subscription = store.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async { self?.refresh() }
         }
+        NotificationCenter.default.addObserver(forName: Loc.changed, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refresh() }
+        }
     }
 
     /// The list under the menu bar item is open.
@@ -200,12 +203,13 @@ final class StatusController: NSObject, NSPopoverDelegate {
             button.title = ""
         }
 
-        var tips = [running.count == 1 ? "1 prompt in corso" : "\(running.count) prompt in corso",
-                    done == 1 ? "1 finito nell'ultima ora" : "\(done) finiti nell'ultima ora"]
-        if waiting > 0 { tips.insert(waiting == 1 ? "1 ti aspetta" : "\(waiting) ti aspettano", at: 0) }
+        var tips = [running.count == 1 ? L("1 prompt running", "1 prompt in corso") : L("\(running.count) prompts running", "\(running.count) prompt in corso"),
+                    done == 1 ? L("1 done in the last hour", "1 finito nell'ultima ora") : L("\(done) done in the last hour", "\(done) finiti nell'ultima ora")]
+        if waiting > 0 { tips.insert(waiting == 1 ? L("1 needs you", "1 ti aspetta") : L("\(waiting) need you", "\(waiting) ti aspettano"), at: 0) }
         if let longest {
-            var tip = "Il più lungo: \(longest.shownName(hidePrompts: store.hidePrompts)), \(clock(longest.elapsed(at: now)))"
-            if let est = longest.estimateText { tip += " su \(est)" }
+            let name = longest.shownName(hidePrompts: store.hidePrompts), time = clock(longest.elapsed(at: now))
+            var tip = L("The longest: \(name), \(time)", "Il più lungo: \(name), \(time)")
+            if let est = longest.estimateText { tip += L(" of \(est)", " su \(est)") }
             if let over = longest.overrunText(at: now) { tip += ", \(over)" }
             tips.append(tip)
         }

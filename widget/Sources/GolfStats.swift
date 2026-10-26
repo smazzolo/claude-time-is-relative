@@ -30,7 +30,7 @@ enum GolfPar {
         case 2: return "Birdie"
         case 3: return "Par"
         case 4: return "Bogey"
-        default: return "Doppio bogey"
+        default: return L("Double bogey", "Doppio bogey")
         }
     }
 
@@ -46,12 +46,12 @@ enum GolfChallenge: Int, CaseIterable {
 
     var text: String {
         switch self {
-        case .bank2: return "buca con almeno 2 sponde"
-        case .twoShots: return "buca in 2 tiri esatti"
-        case .ace: return "hole in one"
-        case .oneCushion: return "buca con 1 sponda esatta"
-        case .fast: return "buca in meno di 10 secondi"
-        case .streak3: return "3 buche di fila"
+        case .bank2: return L("hole with at least 2 cushions", "buca con almeno 2 sponde")
+        case .twoShots: return L("hole in exactly 2 shots", "buca in 2 tiri esatti")
+        case .ace: return L("hole in one", "hole in one")
+        case .oneCushion: return L("hole with exactly 1 cushion", "buca con 1 sponda esatta")
+        case .fast: return L("hole in under 10 seconds", "buca in meno di 10 secondi")
+        case .streak3: return L("3 holes in a row", "3 buche di fila")
         }
     }
 
@@ -355,20 +355,20 @@ struct GolfStats {
 
     func achievements(dotClicks: Int, unlocked: Bool, unlockedByKeys: Bool) -> [GolfAchievement] {
         [
-            GolfAchievement(id: "curious", emoji: "🟢", title: "Curioso", how: "8 clic sul pallino", earned: dotClicks >= 8),
-            GolfAchievement(id: "nice", emoji: "😏", title: "Nice", how: "69 clic sul pallino", earned: dotClicks >= 69),
-            GolfAchievement(id: "unlocked", emoji: "🔓", title: "Sbloccato", how: "apri il minigolf", earned: unlocked),
-            GolfAchievement(id: "slide", emoji: "⌨️", title: "Scorciatoia", how: "scopri l'altra strada", earned: unlockedByKeys),
-            GolfAchievement(id: "first", emoji: "⛳", title: "Prima buca", how: "fai una buca", earned: holes >= 1),
-            GolfAchievement(id: "ace", emoji: "🎯", title: "Ace", how: "buca al primo tiro", earned: aces >= 1),
-            GolfAchievement(id: "bank", emoji: "🎱", title: "Di sponda", how: "buca con una sponda", earned: bestCushions >= 1),
-            GolfAchievement(id: "billiard", emoji: "🔥", title: "Biliardo", how: "buca con 3 sponde", earned: bestCushions >= 3),
-            GolfAchievement(id: "streak3", emoji: "🔁", title: "Serie da 3", how: "3 buche di fila", earned: bestStreak >= 3),
-            GolfAchievement(id: "near", emoji: "😱", title: "Quasi!", how: "5 volte a un soffio", earned: nearMisses >= 5),
-            GolfAchievement(id: "points", emoji: "💯", title: "Mille", how: "1000 punti in tutto", earned: points >= 1000),
-            GolfAchievement(id: "daily", emoji: "📅", title: "Sfida del giorno", how: "vinci una sfida", earned: !challengeDays.isEmpty),
-            GolfAchievement(id: "daily3", emoji: "🗓️", title: "Tre giorni", how: "sfide 3 giorni di fila", earned: challengeStreak >= 3),
-            GolfAchievement(id: "dino", emoji: "🦖", title: "Coming soon", how: "69 sponde in tutto", earned: totalCushions >= 69),
+            GolfAchievement(id: "curious", emoji: "🟢", title: L("Curious", "Curioso"), how: L("8 clicks on the dot", "8 clic sul pallino"), earned: dotClicks >= 8),
+            GolfAchievement(id: "nice", emoji: "😏", title: L("Nice", "Nice"), how: L("69 clicks on the dot", "69 clic sul pallino"), earned: dotClicks >= 69),
+            GolfAchievement(id: "unlocked", emoji: "🔓", title: L("Unlocked", "Sbloccato"), how: L("open the mini golf", "apri il minigolf"), earned: unlocked),
+            GolfAchievement(id: "slide", emoji: "⌨️", title: L("Shortcut", "Scorciatoia"), how: L("find the other way in", "scopri l'altra strada"), earned: unlockedByKeys),
+            GolfAchievement(id: "first", emoji: "⛳", title: L("First hole", "Prima buca"), how: L("sink the ball", "fai una buca"), earned: holes >= 1),
+            GolfAchievement(id: "ace", emoji: "🎯", title: L("Ace", "Ace"), how: L("in on the first shot", "buca al primo tiro"), earned: aces >= 1),
+            GolfAchievement(id: "bank", emoji: "🎱", title: L("Bank shot", "Di sponda"), how: L("sink it off a cushion", "buca con una sponda"), earned: bestCushions >= 1),
+            GolfAchievement(id: "billiard", emoji: "🔥", title: L("Billiards", "Biliardo"), how: L("sink it off 3 cushions", "buca con 3 sponde"), earned: bestCushions >= 3),
+            GolfAchievement(id: "streak3", emoji: "🔁", title: L("Streak of 3", "Serie da 3"), how: L("3 holes in a row", "3 buche di fila"), earned: bestStreak >= 3),
+            GolfAchievement(id: "near", emoji: "😱", title: L("So close!", "Quasi!"), how: L("5 near misses", "5 volte a un soffio"), earned: nearMisses >= 5),
+            GolfAchievement(id: "points", emoji: "💯", title: L("A thousand", "Mille"), how: L("1,000 points in all", "1000 punti in tutto"), earned: points >= 1000),
+            GolfAchievement(id: "daily", emoji: "📅", title: L("Challenge of the day", "Sfida del giorno"), how: L("win a challenge", "vinci una sfida"), earned: !challengeDays.isEmpty),
+            GolfAchievement(id: "daily3", emoji: "🗓️", title: L("Three days", "Tre giorni"), how: L("challenges 3 days in a row", "sfide 3 giorni di fila"), earned: challengeStreak >= 3),
+            GolfAchievement(id: "dino", emoji: "🦖", title: L("Coming soon", "Coming soon"), how: L("69 cushions in all", "69 sponde in tutto"), earned: totalCushions >= 69),
         ]
     }
 }

@@ -43,8 +43,9 @@ struct MinigolfPlate: View {
     var body: some View {
         let locked = MinigolfCard.isLocked(store, stats)
         let club = CampoNow.shared.engine().isOn(.strongClub)
-        CampoPlate(title: "Minigolf",
-                   subtitle: locked ? "Il prato del circolo, da sbloccare" : "Il prato del circolo, par 3" + (club ? ", con la mazza forte" : "")) {
+        CampoPlate(title: L("Mini golf", "Minigolf"),
+                   subtitle: locked ? L("The club's lawn, to unlock", "Il prato del circolo, da sbloccare")
+                       : L("The club's lawn, par 3", "Il prato del circolo, par 3") + (club ? L(", with the power club", ", con la mazza forte") : "")) {
             if scrolls {
                 ScrollView { MinigolfCard(store: store, played: played, stats: stats).padding(.trailing, 8) }
             } else {
@@ -68,12 +69,13 @@ struct MinigolfChallenge: View {
         let days = stats.challengeStreak
         VStack(alignment: .trailing, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 7) {
-                Text("Sfida di oggi").font(CampoFont.text(12.5, .semibold)).foregroundStyle(s.muted)
+                Text(L("Today's challenge", "Sfida di oggi")).font(CampoFont.text(12.5, .semibold)).foregroundStyle(s.muted)
                 Text(GolfChallenge.of().text).font(CampoFont.display(15)).foregroundStyle(s.ink)
-                CampoState(text: done ? "vinta" : "da fare", color: done ? s.done : s.muted)
+                CampoState(text: done ? L("won", "vinta") : L("to do", "da fare"), color: done ? s.done : s.muted)
             }
             if days > 0 {
-                Text((done ? "" : "vinta ieri: ") + "\(days) \(days == 1 ? "giorno" : "giorni") di fila")
+                Text((done ? "" : L("won yesterday: ", "vinta ieri: "))
+                     + L(days == 1 ? "1 day in a row" : "\(days) days in a row", "\(days) \(days == 1 ? "giorno" : "giorni") di fila"))
                     .font(CampoFont.text(11)).foregroundStyle(s.muted)
             }
         }
@@ -121,10 +123,12 @@ struct MinigolfCard: View {
         return HStack(spacing: 14) {
             CampoLock(size: 24)
             VStack(alignment: .leading, spacing: 5) {
-                Text("Nel pallino verde di «in corso» si nasconde qualcosa.").font(CampoFont.display(16)).foregroundStyle(s.ink)
-                Text("Clic finora: \(clicks) di \(TaskStore.golfClicks). A \(TaskStore.golfClicks) si apre il minigolf.")
+                Text(MinigolfCard.secret).font(CampoFont.display(16)).foregroundStyle(s.ink)
+                Text(L("Clicks so far: \(clicks) of \(TaskStore.golfClicks). At \(TaskStore.golfClicks) the mini golf opens.",
+                       "Clic finora: \(clicks) di \(TaskStore.golfClicks). A \(TaskStore.golfClicks) si apre il minigolf."))
                     .font(CampoFont.text(11.5)).foregroundStyle(s.muted)
-                Text("In una raffica senza fermarti, a 8 e a 69 clic c'è una sorpresa: torna ogni volta che ricominci.")
+                Text(L("In one burst without stopping, there's a surprise at 8 and at 69 clicks: it comes back every time you start over.",
+                       "In una raffica senza fermarti, a 8 e a 69 clic c'è una sorpresa: torna ogni volta che ricominci."))
                     .font(CampoFont.text(11.5)).foregroundStyle(s.muted)
                 CampoBar(share: Double(clicks) / Double(TaskStore.golfClicks)).frame(maxWidth: 280)
             }
@@ -142,20 +146,20 @@ struct MinigolfCard: View {
         return VStack(alignment: .leading, spacing: 7) {
             CampoScoreCard {
                 HStack(spacing: 0) {
-                    Text("GIRO DI OGGI").frame(width: 92, alignment: .leading).padding(.leading, 10)
+                    Text(L("TODAY'S ROUND", "GIRO DI OGGI")).frame(width: 92, alignment: .leading).padding(.leading, 10)
                     ForEach(1...GolfRound.holes, id: \.self) { Text("\($0)").frame(maxWidth: .infinity) }
-                    Text("SUL PAR").frame(width: 76)
+                    Text(L("TO PAR", "SUL PAR")).frame(width: 76)
                 }
             } rows: {
                 HStack(spacing: 0) {
                     VStack(spacing: 0) {
-                        row("Chieste", height: 24, next: next, s) { i in
+                        row(L("Asked", "Chieste"), height: 24, next: next, s) { i in
                             // From hole 10 the cushions are exact: "=3".
                             Text(card.needs.indices.contains(i) ? (GolfRound.exact(hole: i + 1) ? "=" : "") + "\(card.needs[i])" : "–")
                                 .font(CampoFont.display(13)).foregroundStyle(s.ink)
                         }
                         Rectangle().fill(s.line).frame(height: 1)
-                        row("Ostacoli", height: 16, next: next, s) { i in
+                        row(L("Obstacles", "Ostacoli"), height: 16, next: next, s) { i in
                             HStack(spacing: 2) {
                                 ForEach(0..<GolfRound.obstacles(hole: i + 1), id: \.self) { _ in
                                     Circle().fill(s.ink.opacity(0.55)).frame(width: 4.5, height: 4.5)
@@ -163,14 +167,14 @@ struct MinigolfCard: View {
                             }
                         }
                         Rectangle().fill(s.line).frame(height: 1)
-                        row("Tiri", height: 34, next: next, s) { i in
+                        row(L("Shots", "Tiri"), height: 34, next: next, s) { i in
                             if i < card.shots.count {
                                 if card.shots[i] > 0 { CampoShots(shots: card.shots[i]) }
                                 else { Text("–").font(CampoFont.display(14)).foregroundStyle(s.todo) }
                             }
                         }
                         Rectangle().fill(s.line).frame(height: 1)
-                        row("Sponde", height: 22, next: next, s) { i in
+                        row(L("Cushions", "Sponde"), height: 22, next: next, s) { i in
                             if i < card.shots.count, card.shots[i] > 0 {
                                 // Off an exact hole's number: red, minus 50 points a cushion.
                                 Text("\(card.cushions[i])").font(CampoFont.display(12, .semibold))
@@ -186,7 +190,8 @@ struct MinigolfCard: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
             (Text(roundLine(card) + " ").font(CampoFont.text(12, .semibold)).foregroundStyle(s.ink)
-             + Text("Cerchio: sotto il par (due: ace). Quadrato: sopra. Trattino: pallina lasciata lì. Dalla buca 6 la palla parte a caso. Dalla 10 la palla entra sempre, ma le sponde vanno fatte esatte (=): ogni sponda in più o in meno vale −\(GolfRound.pointsPerCushionOff) punti, e la buca sbagliata è in rosso.")
+             + Text(L("Circle: under par (two: ace). Square: over. Dash: ball left alone. From hole 6 the ball starts at random. From 10 the ball always drops, but the cushions must be exact (=): each cushion too many or too few is worth −\(GolfRound.pointsPerCushionOff) points, and the missed hole is in red.",
+                      "Cerchio: sotto il par (due: ace). Quadrato: sopra. Trattino: pallina lasciata lì. Dalla buca 6 la palla parte a caso. Dalla 10 la palla entra sempre, ma le sponde vanno fatte esatte (=): ogni sponda in più o in meno vale −\(GolfRound.pointsPerCushionOff) punti, e la buca sbagliata è in rosso."))
                 .font(CampoFont.text(12)).foregroundStyle(s.muted))
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -194,18 +199,24 @@ struct MinigolfCard: View {
 
     /// Where the round stands, in a sentence: the hole to play and what it asks, or the score at the end.
     private func roundLine(_ card: GolfRoundCard) -> String {
-        let lost = card.pointsLost > 0 ? " Sponde sbagliate: −\(card.pointsLost) punti." : ""
+        let lost = card.pointsLost > 0 ? L(" Cushions off: −\(card.pointsLost) points.", " Sponde sbagliate: −\(card.pointsLost) punti.") : ""
+        let made = card.holesMade
         guard let next = card.nextHole else {
-            return "Giro finito: \(CampoData.signed(card.overPar, par: true)) sul par, \(card.holesMade) buche fatte su \(GolfRound.holes).\(lost) \(quip(card.overPar, card.holesMade)) Domani c'è un giro nuovo."
+            let line = quip(card.overPar, made)
+            return L("Round over: \(golfToPar(card.overPar)), \(made) hole\(made == 1 ? "" : "s") made out of \(GolfRound.holes).\(lost) \(line) A new round tomorrow.",
+                     "Giro finito: \(golfToPar(card.overPar)), \(made) buche fatte su \(GolfRound.holes).\(lost) \(line) Domani c'è un giro nuovo.")
         }
         let need = card.needs.indices.contains(next - 1) ? card.needs[next - 1] : 0, blocks = GolfRound.obstacles(hole: next)
         let exact = GolfRound.exact(hole: next)
-        let asks = (need == 0 ? (exact ? "va dritta, senza sponde" : "nessuna sponda chiesta")
-                    : "chiede \(Golf.cushions(need, exact: exact))")
-            + (blocks == 0 ? "" : ", \(blocks) \(blocks == 1 ? "ostacolo" : "ostacoli")")
-        if card.shots.isEmpty { return "Il giro di oggi parte dalla buca 1: \(asks)." }
-        let score = card.holesMade == 0 ? "Ancora nessuna buca fatta" : "\(CampoData.signed(card.overPar, par: true)) sul par con \(card.holesMade) buche fatte"
-        return "\(score) su \(card.shots.count) \(card.shots.count == 1 ? "giocata" : "giocate").\(lost) Ora la buca \(next): \(asks)."
+        let asks = (need == 0 ? (exact ? L("straight in, no cushions", "va dritta, senza sponde") : L("no cushions asked", "nessuna sponda chiesta"))
+                    : L("asks for \(Golf.cushions(need, exact: exact))", "chiede \(Golf.cushions(need, exact: exact))"))
+            + (blocks == 0 ? "" : L(blocks == 1 ? ", 1 obstacle" : ", \(blocks) obstacles", ", \(blocks) \(blocks == 1 ? "ostacolo" : "ostacoli")"))
+        if card.shots.isEmpty { return L("Today's round starts at hole 1: \(asks).", "Il giro di oggi parte dalla buca 1: \(asks).") }
+        let score = made == 0 ? L("No holes made yet", "Ancora nessuna buca fatta")
+            : L("\(golfToPar(card.overPar)) with \(made) hole\(made == 1 ? "" : "s") made", "\(golfToPar(card.overPar)) con \(made) buche fatte")
+        let count = card.shots.count
+        return L("\(score) out of \(count) played.\(lost) Now hole \(next): \(asks).",
+                 "\(score) su \(count) \(count == 1 ? "giocata" : "giocate").\(lost) Ora la buca \(next): \(asks).")
     }
 
     private func row<Cell: View>(_ label: String, height: CGFloat, next: Int?, _ s: CampoStyle,
@@ -226,10 +237,10 @@ struct MinigolfCard: View {
     /// A line on the score, light: Augusta's record when it is beaten.
     private func quip(_ toPar: Int, _ holes: Int) -> String {
         guard holes > 0 else { return "" }
-        if toPar <= -18 { return "Tiger ad Augusta, nel 1997, chiuse a −18 in quattro giri." }
-        if toPar < 0 { return "Sotto il par: il prato ti vuole bene." }
-        if toPar == 0 { return "In par, come da cartellino." }
-        return "Sopra il par: oggi il prato è in salita."
+        if toPar <= -18 { return L("Tiger at Augusta, in 1997, finished at −18 over four rounds.", "Tiger ad Augusta, nel 1997, chiuse a −18 in quattro giri.") }
+        if toPar < 0 { return L("Under par: the lawn loves you.", "Sotto il par: il prato ti vuole bene.") }
+        if toPar == 0 { return L("Even par, just as the card says.", "In par, come da cartellino.") }
+        return L("Over par: the lawn is uphill today.", "Sopra il par: oggi il prato è in salita.")
     }
 
     // MARK: - numbers and the map of the shots
@@ -240,17 +251,21 @@ struct MinigolfCard: View {
         let cushions = holes == 0 ? 0 : Double(stats.games.filter(\.sunk).reduce(0) { $0 + $1.cushions }) / Double(holes)
         return Grid(alignment: .topLeading, horizontalSpacing: 22, verticalSpacing: 16) {
             GridRow {
-                MinigolfFigure(value: grouped(holes), label: holes == 1 ? "buca" : "buche",
-                               why: "in \(grouped(stats.games.count)) partite e \(grouped(stats.shots)) tiri")
+                MinigolfFigure(value: grouped(holes), label: holes == 1 ? L("hole", "buca") : L("holes", "buche"),
+                               why: L("in \(grouped(stats.games.count)) game\(stats.games.count == 1 ? "" : "s") and \(grouped(stats.shots)) shot\(stats.shots == 1 ? "" : "s")",
+                                      "in \(grouped(stats.games.count)) partite e \(grouped(stats.shots)) tiri"))
                 MinigolfFigure(value: holes == 0 ? "–" : "\(CampoData.percent(Double(stats.aces) / Double(holes)))%", label: "ace",
-                               why: "\(grouped(stats.aces)) \(stats.aces == 1 ? "buca" : "buche") su \(grouped(holes)) al primo tiro")
+                               why: L("\(grouped(stats.aces)) hole\(stats.aces == 1 ? "" : "s") of \(grouped(holes)) on the first shot",
+                                      "\(grouped(stats.aces)) \(stats.aces == 1 ? "buca" : "buche") su \(grouped(holes)) al primo tiro"))
             }
             GridRow {
-                MinigolfFigure(value: "\(stats.bestCombo)", label: "ace di fila",
-                               why: "la combo record; " + (combo > 0 ? "ora sei a \(combo)" : "riparte dal prossimo ace"),
+                MinigolfFigure(value: "\(stats.bestCombo)", label: L(stats.bestCombo == 1 ? "ace in a row" : "aces in a row", "ace di fila"),
+                               why: L("the record combo; ", "la combo record; ")
+                                   + (combo > 0 ? L("now you're on \(combo)", "ora sei a \(combo)") : L("it starts again at the next ace", "riparte dal prossimo ace")),
                                accent: combo > 0 && combo == stats.bestCombo ? s.done : nil)
-                MinigolfFigure(value: holes == 0 ? "–" : decimal(cushions), label: "sponde a buca",
-                               why: "di media nel tiro che entra; il record è \(stats.bestCushions)")
+                MinigolfFigure(value: holes == 0 ? "–" : Loc.decimal(cushions), label: L("cushions per hole", "sponde a buca"),
+                               why: L("on average, in the shot that drops; the record is \(stats.bestCushions)",
+                                      "di media nel tiro che entra; il record è \(stats.bestCushions)"))
             }
         }
     }
@@ -259,34 +274,35 @@ struct MinigolfCard: View {
 
     private func leaderboard(_ s: CampoStyle) -> some View {
         HStack(alignment: .top, spacing: 26) {
-            board("Le partite", "per punti", s) {
+            board(L("Games", "Le partite"), L("by points", "per punti"), s) {
                 let best = stats.bestGames.prefix(3)
-                if best.isEmpty { empty("La prima buca apre la classifica.", s) }
+                if best.isEmpty { empty(L("The first hole opens the leaderboard.", "La prima buca apre la classifica."), s) }
                 ForEach(Array(best.enumerated()), id: \.offset) { i, g in
                     place(i) {
                         CampoShots(shots: g.shots)
-                        Text("\(g.cushions) \(g.cushions == 1 ? "sponda" : "sponde")").font(CampoFont.display(14)).foregroundStyle(s.ink)
+                        Text(L(g.cushions == 1 ? "1 cushion" : "\(g.cushions) cushions", "\(g.cushions) \(g.cushions == 1 ? "sponda" : "sponde")"))
+                            .font(CampoFont.display(14)).foregroundStyle(s.ink)
                         Text(day(g.end)).font(CampoFont.text(11)).foregroundStyle(s.muted)
                         Spacer(minLength: 4)
                         Text(grouped(g.points)).font(CampoFont.display(15)).foregroundStyle(s.ink)
                     }
                 }
             }
-            board("Le combo", "ace di fila", s) {
+            board(L("Combos", "Le combo"), L("aces in a row", "ace di fila"), s) {
                 let best = stats.combos.filter { $0.count > 1 }.prefix(3)
-                if best.isEmpty { empty("Due ace di fila aprono la classifica.", s) }
+                if best.isEmpty { empty(L("Two aces in a row open the leaderboard.", "Due ace di fila aprono la classifica."), s) }
                 ForEach(Array(best.enumerated()), id: \.offset) { i, c in
                     place(i) {
-                        Text("\(c.count) di fila").font(CampoFont.display(15)).foregroundStyle(s.ink)
+                        Text(L("\(c.count) in a row", "\(c.count) di fila")).font(CampoFont.display(15)).foregroundStyle(s.ink)
                         Spacer(minLength: 4)
-                        Text("fino al " + day(c.end)).font(CampoFont.text(11)).foregroundStyle(s.muted)
+                        Text(L("until \(day(c.end))", "fino al " + day(c.end))).font(CampoFont.text(11)).foregroundStyle(s.muted)
                     }
                 }
             }
-            board("Online", "con gli altri giocatori", s) {
+            board("Online", L("with the other players", "con gli altri giocatori"), s) {
                 place(0) {
-                    Text("Tu").font(CampoFont.display(15)).foregroundStyle(s.ink)
-                    Text("per ora sei primo: giochi solo tu").font(CampoFont.text(11)).foregroundStyle(s.muted).lineLimit(1)
+                    Text(L("You", "Tu")).font(CampoFont.display(15)).foregroundStyle(s.ink)
+                    Text(L("first for now: you're the only player", "per ora sei primo: giochi solo tu")).font(CampoFont.text(11)).foregroundStyle(s.muted).lineLimit(1)
                     Spacer(minLength: 4)
                     Text(grouped(stats.bestPoints)).font(CampoFont.display(15)).foregroundStyle(s.ink)
                 }
@@ -300,7 +316,7 @@ struct MinigolfCard: View {
                     }
                 }
                 .overlay(alignment: .trailing) {
-                    CampoPlaque(title: "Coming soon", how: "la classifica online", earned: true)
+                    CampoPlaque(title: "Coming soon", how: L("the online leaderboard", "la classifica online"), earned: true)
                         .fixedSize()
                         .rotationEffect(.degrees(-4))
                         .padding(.trailing, 30)
@@ -381,18 +397,19 @@ struct MinigolfCard: View {
         }
         .buttonStyle(.plain)
         .onHover { inside in if inside { hovered = d } }
-        .help(pinned == d ? "Clic: chiudi" : "Clic: tienilo aperto")
+        .help(pinned == d ? L("Click: close", "Clic: chiudi") : L("Click: keep it open", "Clic: tienilo aperto"))
         .accessibilityLabel(label)
-        .accessibilityHint("Si apre passandoci sopra; un clic lo tiene aperto")
+        .accessibilityHint(L("Opens on hover; a click keeps it open", "Si apre passandoci sopra; un clic lo tiene aperto"))
     }
 
     private func label(_ d: MinigolfDetail) -> String {
         switch d {
-        case .records: return "Record"
+        case .records: return L("Records", "Record")
         case .achievements:
             let all = achievements
-            return "Traguardi \(all.filter(\.earned).count) di \(all.count)"
-        case .courses: return "I campi"
+            let earned = all.filter(\.earned).count
+            return L("Achievements \(earned) of \(all.count)", "Traguardi \(earned) di \(all.count)")
+        case .courses: return L("Courses", "I campi")
         }
     }
 
@@ -413,15 +430,22 @@ struct MinigolfCard: View {
         let hard = stats.hardestHole, fast = stats.fastestGame
         return VStack(alignment: .leading, spacing: 14) {
           HStack(alignment: .top, spacing: 22) {
-            MinigolfFigure(value: grouped(stats.points), label: "punti",
-                           why: "la partita migliore \(grouped(stats.bestPoints)); 100 a buca, +50 a sponda, ×2 al primo tiro")
-            MinigolfFigure(value: hard.map { "\($0.shots)" } ?? "–", label: hard?.shots == 1 ? "tiro" : "tiri",
-                           why: hard.map { "la buca più sofferta: \($0.totalCushions) sponde e \(seconds($0.seconds)), il \(day($0.end))" } ?? "nessuna buca ancora")
-            MinigolfFigure(value: fast.map { seconds($0.seconds, short: true) } ?? "–", label: "la più veloce",
-                           why: fast.map { "dal primo tiro alla buca, il \(day($0.end))" } ?? "nessuna buca ancora")
-            MinigolfFigure(value: "\(stats.bestStreak)", label: "di fila",
-                           why: "la serie record di buche senza lasciare la pallina; ora \(stats.streak)")
-            MinigolfFigure(value: grouped(stats.nearMisses), label: "quasi buche", why: "palline passate a un soffio dalla buca")
+            MinigolfFigure(value: grouped(stats.points), label: L("points", "punti"),
+                           why: L("best game \(grouped(stats.bestPoints)); 100 a hole, +50 a cushion, ×2 on the first shot",
+                                  "la partita migliore \(grouped(stats.bestPoints)); 100 a buca, +50 a sponda, ×2 al primo tiro"))
+            MinigolfFigure(value: hard.map { "\($0.shots)" } ?? "–", label: hard?.shots == 1 ? L("shot", "tiro") : L("shots", "tiri"),
+                           why: hard.map { h in
+                               L("the toughest hole: \(h.totalCushions) cushion\(h.totalCushions == 1 ? "" : "s") and \(seconds(h.seconds)), on \(day(h.end))",
+                                 "la buca più sofferta: \(h.totalCushions) sponde e \(seconds(h.seconds)), il \(day(h.end))")
+                           } ?? L("no holes yet", "nessuna buca ancora"))
+            MinigolfFigure(value: fast.map { seconds($0.seconds, short: true) } ?? "–", label: L("the fastest", "la più veloce"),
+                           why: fast.map { f in L("from the first shot to the hole, on \(day(f.end))", "dal primo tiro alla buca, il \(day(f.end))") }
+                               ?? L("no holes yet", "nessuna buca ancora"))
+            MinigolfFigure(value: "\(stats.bestStreak)", label: L("in a row", "di fila"),
+                           why: L("the record streak of holes without leaving the ball; now \(stats.streak)",
+                                  "la serie record di buche senza lasciare la pallina; ora \(stats.streak)"))
+            MinigolfFigure(value: grouped(stats.nearMisses), label: L("near misses", "quasi buche"),
+                           why: L("balls that went past the hole by a whisker", "palline passate a un soffio dalla buca"))
           }
           dotFigures(s)
         }
@@ -430,10 +454,12 @@ struct MinigolfCard: View {
     /// The dot's clicks: in all, in this sitting, and the longest run without stopping.
     private func dotFigures(_ s: CampoStyle) -> some View {
         HStack(alignment: .top, spacing: 22) {
-            MinigolfFigure(value: grouped(dotClicks), label: "clic sul pallino", why: "in tutto, da sempre")
-            MinigolfFigure(value: grouped(store?.dotSession ?? 0), label: "in questa sessione", why: "da quando hai aperto TaskETA")
-            MinigolfFigure(value: grouped(store?.dotBestRun ?? UserDefaults.standard.integer(forKey: "dotBestRun")), label: "raffica record",
-                           why: "clic senza fermarti più di \(String(format: "%.1f", TaskStore.runGap).replacingOccurrences(of: ".", with: ",")) secondi: a 8, 69 e 101 nella stessa raffica tornano le sorprese, ogni volta")
+            MinigolfFigure(value: grouped(dotClicks), label: L("clicks on the dot", "clic sul pallino"), why: L("all time", "in tutto, da sempre"))
+            MinigolfFigure(value: grouped(store?.dotSession ?? 0), label: L("this session", "in questa sessione"),
+                           why: L("since you opened TaskETA", "da quando hai aperto TaskETA"))
+            MinigolfFigure(value: grouped(store?.dotBestRun ?? UserDefaults.standard.integer(forKey: "dotBestRun")), label: L("record burst", "raffica record"),
+                           why: L("clicks without stopping more than \(Loc.decimal(TaskStore.runGap)) seconds: at 8, 69 and 101 in the same burst the surprises come back, every time",
+                                  "clic senza fermarti più di \(Loc.decimal(TaskStore.runGap)) secondi: a 8, 69 e 101 nella stessa raffica tornano le sorprese, ogni volta"))
         }
     }
 
@@ -441,12 +467,15 @@ struct MinigolfCard: View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(CampoMinigolf.allCases, id: \.self) { c in
                 (Text(c.name + ": ").font(CampoFont.text(12, .semibold)).foregroundStyle(s.ink)
-                 + Text(c.need == 0 ? c.what : "\(c.what) Si apre a \(grouped(c.need)) buche fatte.").font(CampoFont.text(12)).foregroundStyle(s.muted))
+                 + Text(c.need == 0 ? c.what : L("\(c.what) Opens at \(grouped(c.need)) holes played.", "\(c.what) Si apre a \(grouped(c.need)) buche fatte."))
+                    .font(CampoFont.text(12)).foregroundStyle(s.muted))
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text("Buche fatte: ogni task con la stima di Claude, anche un bogey. Le conta il gioco delle stime, non il minigolf. La mazza forte, potere della buca 4, tira più lungo su tutti i campi.")
+            Text(L("Holes played: every task with Claude's estimate, even a bogey. The estimates game counts them, not the mini golf. The power club, hole 4's power, shoots longer on every course.",
+                   "Buche fatte: ogni task con la stima di Claude, anche un bogey. Le conta il gioco delle stime, non il minigolf. La mazza forte, potere della buca 4, tira più lungo su tutti i campi."))
                 .font(CampoFont.text(12)).foregroundStyle(s.muted).fixedSize(horizontal: false, vertical: true)
-            Text("In arrivo: il biliardo diventa un gioco dentro il gioco, al bar della mappa.")
+            Text(L("Coming up: the billiards becomes a game within the game, at the map's bar.",
+                   "In arrivo: il biliardo diventa un gioco dentro il gioco, al bar della mappa."))
                 .font(CampoFont.text(12, .semibold)).foregroundStyle(s.ink)
         }
     }
@@ -462,17 +491,22 @@ struct MinigolfCard: View {
     }
 
     private func day(_ time: Double) -> String {
-        Date(timeIntervalSince1970: time).formatted(.dateTime.day().month(.twoDigits).hour().minute().locale(Locale(identifier: "it_IT")))
+        Date(timeIntervalSince1970: time).formatted(.dateTime.day().month(.twoDigits).hour().minute().locale(Loc.locale))
     }
 
-    /// "68 secondi", or "0,4 s" when short.
+    /// "68 seconds", or "0.4 s" when short ("68 secondi", "0,4 s").
     private func seconds(_ t: Double, short: Bool = false) -> String {
-        if short { return t < 10 ? "\(decimal(t)) s" : clock(t) }
+        if short { return t < 10 ? "\(Loc.decimal(t)) s" : clock(t) }
         let n = safeInt(t.rounded())
-        return n < 600 ? "\(n) \(n == 1 ? "secondo" : "secondi")" : clock(t)
+        return n < 600 ? L(n == 1 ? "1 second" : "\(n) seconds", "\(n) \(n == 1 ? "secondo" : "secondi")") : clock(t)
     }
 
-    private func grouped(_ n: Int) -> String { CampoData.grouped(n) }
+    private func grouped(_ n: Int) -> String { Loc.integer(n) }
+
+    /// The locked card's riddle, also on the small widget.
+    static var secret: String {
+        L("Something is hiding in the green dot of “running”.", "Nel pallino verde di «in corso» si nasconde qualcosa.")
+    }
 }
 
 /// A number on the lawn: big, with its name beside it and its why under it. No paper behind.
@@ -533,10 +567,13 @@ struct MinigolfRoad: View {
         return VStack(alignment: align, spacing: 1) {
             Text(course.name).font(CampoFont.display(16)).foregroundStyle(s.ink)
             if open {
-                Text(course == here ? "si gioca qui" : "aperto").font(CampoFont.text(11.5, .semibold)).foregroundStyle(s.done)
+                Text(course == here ? L("playing here", "si gioca qui") : L("open", "aperto")).font(CampoFont.text(11.5, .semibold)).foregroundStyle(s.done)
             } else {
-                (Text("tra \(CampoData.grouped(course.need - played)) buche fatte").font(CampoFont.text(11.5, .semibold)).foregroundStyle(course.need - played <= 25 ? s.ink : s.muted)
-                 + Text(" (\(CampoData.grouped(played)) di \(CampoData.grouped(course.need)))").font(CampoFont.text(11)).foregroundStyle(s.muted))
+                let left = course.need - played
+                (Text(L(left == 1 ? "1 hole to go" : "\(Loc.integer(left)) holes to go", "tra \(Loc.integer(left)) buche fatte"))
+                    .font(CampoFont.text(11.5, .semibold)).foregroundStyle(left <= 25 ? s.ink : s.muted)
+                 + Text(L(" (\(Loc.integer(played)) of \(Loc.integer(course.need)))", " (\(Loc.integer(played)) di \(Loc.integer(course.need)))"))
+                    .font(CampoFont.text(11)).foregroundStyle(s.muted))
             }
         }
         .multilineTextAlignment(course == .prato ? .leading : course == .ghiaccio ? .center : .trailing)
@@ -560,7 +597,7 @@ struct MinigolfRoad: View {
                 let r = CGRect(x: x - 5.5, y: mid - 5.5, width: 11, height: 11)
                 ctx.fill(Path(ellipseIn: r), with: .color(s.ball))
                 ctx.stroke(Path(ellipseIn: r), with: .color(s.ink), lineWidth: 1.2)
-                let tag = ctx.resolve(Text("sei qui, \(CampoData.grouped(played))").font(CampoFont.display(12)).foregroundColor(s.flag))
+                let tag = ctx.resolve(Text(L("you're here, \(Loc.integer(played))", "sei qui, \(Loc.integer(played))")).font(CampoFont.display(12)).foregroundColor(s.flag))
                 let half = tag.measure(in: size).width / 2
                 ctx.draw(tag, at: CGPoint(x: min(size.width - half, max(half, x)), y: mid - 17))
             }
@@ -586,21 +623,32 @@ struct MinigolfWidget: View {
             let locked = MinigolfCard.isLocked(store, stats)
             let clicks = store?.dotClicks ?? UserDefaults.standard.integer(forKey: "dotClicks")
             let next = CampoMinigolf.allCases.first { played < $0.need }
-            CampoPlate(title: "Minigolf",
-                       subtitle: locked ? "da sbloccare: clic finora \(clicks) di \(TaskStore.golfClicks)"
-                           : "\(CampoData.grouped(stats.holes)) buche, \(CampoData.grouped(stats.points)) punti, combo record \(stats.bestCombo)",
+            CampoPlate(title: L("Mini golf", "Minigolf"),
+                       subtitle: locked ? L("to unlock: clicks so far \(clicks) of \(TaskStore.golfClicks)", "da sbloccare: clic finora \(clicks) di \(TaskStore.golfClicks)")
+                           : L("\(Loc.integer(stats.holes)) hole\(stats.holes == 1 ? "" : "s"), \(Loc.integer(stats.points)) points, record combo \(stats.bestCombo)",
+                               "\(Loc.integer(stats.holes)) buche, \(Loc.integer(stats.points)) punti, combo record \(stats.bestCombo)"),
                        compact: true) {
-                MinigolfLine(text: locked ? "Nel pallino verde di «in corso» si nasconde qualcosa."
-                             : roundText(stats.round()) + (next.map { " \($0.name) tra \(CampoData.grouped($0.need - played)) buche fatte." } ?? ""))
+                MinigolfLine(text: locked ? MinigolfCard.secret
+                             : roundText(stats.round()) + (next.map { c -> String in
+                                 let left = c.need - played
+                                 return L(left == 1 ? " \(c.name): 1 hole to go." : " \(c.name): \(Loc.integer(left)) holes to go.",
+                                          " \(c.name) tra \(Loc.integer(left)) buche fatte.")
+                             } ?? ""))
             }
         }
     }
 }
 
-/// "Giro di oggi: buca 7 di 18, −3 sul par."
+/// "Today's round: hole 7 of 18, −3 to par." ("Giro di oggi: buca 7 di 18, −3 sul par.")
 private func roundText(_ card: GolfRoundCard) -> String {
-    guard let next = card.nextHole else { return "Giro di oggi finito: \(CampoData.signed(card.overPar, par: true)) sul par." }
-    return "Giro di oggi: buca \(next) di \(GolfRound.holes)" + (card.holesMade == 0 ? "." : ", \(CampoData.signed(card.overPar, par: true)) sul par.")
+    guard let next = card.nextHole else { return L("Today's round done: \(golfToPar(card.overPar)).", "Giro di oggi finito: \(golfToPar(card.overPar)).") }
+    return L("Today's round: hole \(next) of \(GolfRound.holes)", "Giro di oggi: buca \(next) di \(GolfRound.holes)")
+        + (card.holesMade == 0 ? "." : ", \(golfToPar(card.overPar)).")
+}
+
+/// The score against par: "−3 to par", "even par" ("−3 sul par", "par sul par").
+private func golfToPar(_ n: Int) -> String {
+    L(n == 0 ? "even par" : "\(CampoData.signed(n, par: true)) to par", "\(CampoData.signed(n, par: true)) sul par")
 }
 
 /// The line of a small game widget, in the map's face.

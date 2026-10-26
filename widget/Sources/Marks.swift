@@ -94,7 +94,7 @@ struct ProjectMark: View {
         .accessibilityHidden(true)
     }
 
-    /// "netbet-sport-reels" NS, "MarathonBet" MB, "memory" M.
+    /// "acme-sport-reels" AS, "WebShop" WS, "memory" M.
     static func initials(_ name: String, max count: Int = 2) -> String {
         var words = name.split { !$0.isLetter && !$0.isNumber }.map(String.init)
         if words.count == 1, let word = words.first {
@@ -195,12 +195,13 @@ struct ProjectLogosEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Loghi dei progetti").font(.system(size: 13, weight: .semibold))
-            Text("Trascina un'immagine su un progetto, o sceglila. Senza logo, il progetto ha le sue iniziali su un colore tutto suo.")
+            Text(L("Project logos", "Loghi dei progetti")).font(.system(size: 13, weight: .semibold))
+            Text(L("Drag an image onto a project, or choose one. Without a logo, a project gets its initials on a colour all its own.",
+                   "Trascina un'immagine su un progetto, o sceglila. Senza logo, il progetto ha le sue iniziali su un colore tutto suo."))
                 .font(.system(size: 11)).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if projects.isEmpty {
-                Text("Ancora nessun progetto.").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text(L("No projects yet.", "Ancora nessun progetto.")).font(.system(size: 12)).foregroundStyle(.secondary)
             }
             ForEach(projects, id: \.self) { LogoRow(project: $0) }
         }
@@ -220,10 +221,10 @@ private struct LogoRow: View {
             Text(project).font(.system(size: 12)).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 6)
             if logos.image(project) != nil {
-                Button("Togli") { logos.removeLogo(project) }
-                    .help("Torna alle iniziali (il file va nel Cestino)")
+                Button(L("Remove", "Togli")) { logos.removeLogo(project) }
+                    .help(L("Back to the initials (the file goes to the Trash)", "Torna alle iniziali (il file va nel Cestino)"))
             }
-            Button("Scegli…") { choose() }
+            Button(L("Choose…", "Scegli…")) { choose() }
         }
         .padding(6)
         .background(RoundedRectangle(cornerRadius: 8).fill(targeted ? Color.accentColor.opacity(0.15) : Color.primary.opacity(0.03)))
@@ -238,7 +239,7 @@ private struct LogoRow: View {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image]
         panel.allowsMultipleSelection = false
-        panel.message = "Il logo di \(project)"
+        panel.message = L("The logo for \(project)", "Il logo di \(project)")
         if panel.runModal() == .OK, let url = panel.url { logos.setLogo(project, from: url) }
     }
 }

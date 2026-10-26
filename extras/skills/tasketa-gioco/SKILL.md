@@ -20,14 +20,14 @@ Tutto deve essere leggerissimo, perché l'app gira sempre in background.
 | Cosa | Dove |
 |---|---|
 | Il progetto completo (regole, poteri, equilibrio, primi passi) | `~/Downloads/claude-time-is-relative/docs/gioco-progressione.md` |
-| La mappa pubblicata (artifact privato) | https://claude.ai/artifact/85USnJRh2AFX1C3TV6yv3Y |
+| La mappa pubblicata (artifact privato) | `<link dell'artifact privato, nella skill installata>` |
 | Il sorgente della mappa, con i punti da aggiornare segnati `←` | `templates/il-campo.html` |
 | La mappa dentro l'app (finestra Analytics, un WKWebView), uguale byte per byte al template | `widget/campo/il-campo.html` nella repo, con i font in `widget/campo/fonts/`; `build.sh` la copia nelle Resources |
 | I numeri della mappa nell'app | `window.CAMPO_DATA`, fatto da `CampoData` in `widget/Sources/Campo.swift` (stessa forma di `DATA`, più `atShort`, `eta`, `embed`, `still`) |
 | Il monitor: dove sei, con le regole del campo | `references/dove-sono.py` |
 | Il gioco di oggi nell'app | `widget/Sources/Gems.swift` (gemme, livelli, sfida, stili), `Golf.swift` e `GolfStats.swift` (minigolf), `TouchBar.swift`, `widget/iphone/TaskETA.js` |
 | Il changelog dell'app | `YAKO.md` (tenere la sua forma: tabella delle versioni + funzioni per area) |
-| La memoria del fork | `task-eta-widget-fork.md` nella memoria del progetto MarathonBet |
+| La memoria del fork | `task-eta-widget-fork.md` nella memoria di Claude del progetto |
 
 ## Le regole in breve
 

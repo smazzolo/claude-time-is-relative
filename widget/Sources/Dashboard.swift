@@ -38,7 +38,7 @@ struct PastTask: Identifiable {
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let tasks = root["tasks"] as? [String: Any] else { return [] }
         let home = FileManager.default.homeDirectoryForCurrentUser.path
-        // The index keeps the folder's name ("MarathonBet"); the home folder is "Home" whatever its
+        // The index keeps the folder's name ("my-app"); the home folder is "Home" whatever its
         // form: the full path, its name, or the name Claude Code gives its project folder.
         let homeNames: Set<String> = [home, URL(fileURLWithPath: home).lastPathComponent,
                                       home.replacingOccurrences(of: "/", with: "-")]
@@ -87,11 +87,13 @@ struct PastTask: Identifiable {
 enum DashRange: String, CaseIterable, Identifiable {
     case week, month, all
     var id: String { rawValue }
-    var label: String { self == .week ? "7 giorni" : self == .month ? "30 giorni" : "Tutto" }
+    var label: String { self == .week ? L("7 days", "7 giorni") : self == .month ? L("30 days", "30 giorni") : L("All", "Tutto") }
     /// Whole days, today included: "7 giorni" is today and the 6 before.
     var days: Int? { self == .week ? 7 : self == .month ? 30 : nil }
     /// The period before, for the comparisons: "+12% sui 7 giorni prima".
-    var before: String? { self == .week ? "7 giorni prima" : self == .month ? "30 giorni prima" : nil }
+    var before: String? {
+        self == .week ? L("previous 7 days", "7 giorni prima") : self == .month ? L("previous 30 days", "30 giorni prima") : nil
+    }
 }
 
 /// Everything the dashboard shows for one period, worked out once.
@@ -105,8 +107,12 @@ struct DashStats {
         let count: Int
         let inside: Int
         let ratio: Double
+        /// A kind of work: `name` is its key ("quick"), shown in words in the language of the moment.
+        var isKind = false
         var id: String { name }
         var share: Double { count == 0 ? 0 : Double(inside) / Double(count) }
+        /// What the tables write.
+        var label: String { isKind ? DashStats.kindName(name) : name }
     }
 
     var count = 0
@@ -130,15 +136,18 @@ struct DashStats {
     var recent: [Outcome] = []
 
     /// The kinds of the ⏱ line in their order, with the words of the dashboard.
-    static let kinds: [(key: String, name: String)] = [
-        ("quick", "Rapido (1-3)"), ("medium", "Medio (4-15)"), ("long", "Lungo (16+)"), ("agents", "Con subagenti"),
-    ]
+    static var kinds: [(key: String, name: String)] {
+        [("quick", L("Quick (1-3)", "Rapido (1-3)")), ("medium", L("Medium (4-15)", "Medio (4-15)")),
+         ("long", L("Long (16+)", "Lungo (16+)")), ("agents", L("With subagents", "Con subagenti"))]
+    }
+    /// A kind's words, or the key itself for a kind the dashboard does not know.
+    static func kindName(_ key: String) -> String { kinds.first { $0.key == key }?.name ?? key }
     /// Every estimate together: the line each group is compared with.
     var overall: Accuracy {
         let ratios = points.map { $0.real / max($0.estimate, 1) }.sorted()
         let mid = ratios.count / 2
         let median = ratios.isEmpty ? 0 : ratios.count % 2 == 1 ? ratios[mid] : (ratios[mid - 1] + ratios[mid]) / 2
-        return Accuracy(name: "Tutte le stime", count: withEstimate, inside: inside, ratio: median)
+        return Accuracy(name: L("All estimates", "Tutte le stime"), count: withEstimate, inside: inside, ratio: median)
     }
 
     init() {}
@@ -183,8 +192,7 @@ struct DashStats {
         let kindOrder = DashStats.kinds.map(\.key)
         byKind = DashStats.accuracy(tasks, minCount: 1) { $0.kind }
             .sorted { (kindOrder.firstIndex(of: $0.name) ?? 9) < (kindOrder.firstIndex(of: $1.name) ?? 9) }
-            .map { a in Accuracy(name: DashStats.kinds.first { $0.key == a.name }?.name ?? a.name,
-                                 count: a.count, inside: a.inside, ratio: a.ratio) }
+            .map { a in Accuracy(name: a.name, count: a.count, inside: a.inside, ratio: a.ratio, isKind: true) }
         accuracyByModel = DashStats.accuracy(tasks, minCount: 3) { $0.model }
         accuracyByProject = DashStats.accuracy(tasks, minCount: 3) { $0.project }
     }
@@ -346,9 +354,11 @@ final class DashboardModel: ObservableObject {
     /// The period in words, for the widgets' subtitles.
     var periodText: String {
         switch range {
-        case .week: return "ultimi 7 giorni"
-        case .month: return "ultimi 30 giorni"
-        case .all: return "dal " + periodStart.formatted(.dateTime.day().month(.wide).locale(Locale(identifier: "it_IT")))
+        case .week: return L("last 7 days", "ultimi 7 giorni")
+        case .month: return L("last 30 days", "ultimi 30 giorni")
+        case .all:
+            let from = periodStart.formatted(.dateTime.day().month(.wide).locale(Loc.locale))
+            return L("since \(from)", "dal " + from)
         }
     }
 
@@ -367,17 +377,20 @@ final class DashboardModel: ObservableObject {
 
 // MARK: - the view
 
+/// "2.5" or "2,5", in the language of the moment.
 func decimal(_ value: Double, _ digits: Int = 1) -> String {
-    String(format: "%.\(digits)f", value).replacingOccurrences(of: ".", with: ",")
+    Loc.decimal(value, digits: digits)
 }
 
 /// "+12% sui 7 giorni prima": the change against the period before; nil with nothing to compare.
 func changeText(_ now: Double, _ before: Double, _ label: String) -> String? {
     guard before > 0, now.isFinite, before.isFinite else { return nil }
     let ratio = now / before
-    if ratio >= 2 { return "×\(decimal(ratio)) sui \(label)" }
+    if ratio >= 2 { return L("×\(decimal(ratio)) vs the \(label)", "×\(decimal(ratio)) sui \(label)") }
     let pct = safeInt(((ratio - 1) * 100).rounded())
-    return pct == 0 ? "come nei \(label)" : "\(pct > 0 ? "+" : "−")\(abs(pct))% sui \(label)"
+    let sign = pct > 0 ? "+" : "−"
+    return pct == 0 ? L("same as the \(label)", "come nei \(label)")
+        : L("\(sign)\(abs(pct))% vs the \(label)", "\(sign)\(abs(pct))% sui \(label)")
 }
 
 /// "45s", "3m", "1h" for the log axes.
@@ -400,10 +413,10 @@ extension Outcome {
     /// The outcome in plain words: what the dashboard writes, so a figure reads without a key.
     var name: String {
         switch self {
-        case .exact: return "Stima centrata"
-        case .faster: return "Più veloce"
-        case .onTime: return "Nella forchetta"
-        case .slower: return "Sforata"
+        case .exact: return L("Spot on", "Stima centrata")
+        case .faster: return L("Faster", "Più veloce")
+        case .onTime: return L("In range", "Nella forchetta")
+        case .slower: return L("Over", "Sforata")
         }
     }
     /// The sticker's words without the emoji ("This is fine"): only a small aside now.
@@ -422,6 +435,7 @@ struct DashboardView: View {
             }
         }
         .frame(minWidth: 860, minHeight: 600)
+        .followsLanguage()
     }
 }
 
@@ -438,7 +452,8 @@ struct DashboardContent: View {
             if model.loading && model.all.isEmpty {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 200)
             } else if model.stats.count == 0 {
-                Text("Nessun task in questo periodo: Claude si è preso una vacanza. Prova un periodo più lungo.")
+                Text(L("No tasks in this period: Claude took a holiday. Try a longer period.",
+                       "Nessun task in questo periodo: Claude si è preso una vacanza. Prova un periodo più lungo."))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 200)
             } else {
@@ -483,10 +498,11 @@ struct DashboardContent: View {
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("Analytics dei task").font(.system(size: 24, weight: .bold))
+                    Text(L("Task analytics", "Analytics dei task")).font(.system(size: 24, weight: .bold))
                     Text("Yako").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
                 }
-                Text(grid.editing ? "Trascina un widget su un altro per spostarlo. In alto a destra la dimensione, a sinistra lo nascondi."
+                Text(grid.editing ? L("Drag a widget onto another to move it. Top right sets its size, top left hides it.",
+                                      "Trascina un widget su un altro per spostarlo. In alto a destra la dimensione, a sinistra lo nascondi.")
                      : periodLine)
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
@@ -499,40 +515,41 @@ struct DashboardContent: View {
                         Button(entry.widget.title) { grid.show(entry.widget) }
                     }
                 } label: {
-                    Label("Aggiungi", systemImage: "plus")
+                    Label(L("Add", "Aggiungi"), systemImage: "plus")
                 }
                 .fixedSize()
                 .disabled(grid.hidden.isEmpty)
-                .help(grid.hidden.isEmpty ? "Tutti i widget sono già nella dashboard" : "Rimetti un widget nascosto")
-                Button("Ripristina") { grid.reset() }
+                .help(grid.hidden.isEmpty ? L("Every widget is already on the dashboard", "Tutti i widget sono già nella dashboard")
+                      : L("Bring back a hidden widget", "Rimetti un widget nascosto"))
+                Button(L("Reset", "Ripristina")) { grid.reset() }
                     .disabled(grid.isStandard)
-                    .help("Torna alla disposizione iniziale")
-                Button("Fine") { grid.editing = false }
+                    .help(L("Back to the original layout", "Torna alla disposizione iniziale"))
+                Button(L("Done", "Fine")) { grid.editing = false }
                     .keyboardShortcut("e")
                     .buttonStyle(.borderedProminent)
-                    .help("Fine delle modifiche (⌘E)")
+                    .help(L("Done editing (⌘E)", "Fine delle modifiche (⌘E)"))
                 Button("") { grid.editing = false }
                     .keyboardShortcut(.cancelAction)
                     .frame(width: 0, height: 0)
                     .opacity(0)
                     .accessibilityHidden(true)
             } else {
-                Picker("Periodo", selection: $model.range) {
+                Picker(L("Period", "Periodo"), selection: $model.range) {
                     ForEach(DashRange.allCases) { Text($0.label).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .frame(width: 240)
                 Button { model.reload() } label: { Image(systemName: "arrow.clockwise") }
-                    .help("Rileggi l'indice (⌘R)")
+                    .help(L("Reload the index (⌘R)", "Rileggi l'indice (⌘R)"))
                     .keyboardShortcut("r")
                     .dwellClick { model.reload() }
                 Button { SettingsController.shared.show() } label: { Image(systemName: "gearshape") }
-                    .help("Impostazioni (⌘,)")
+                    .help(L("Settings (⌘,)", "Impostazioni (⌘,)"))
                     .dwellClick { SettingsController.shared.show() }
-                Button("Modifica") { grid.editing = true }
+                Button(L("Edit", "Modifica")) { grid.editing = true }
                     .keyboardShortcut("e")
-                    .help("Sposta, ridimensiona, nascondi e aggiungi i widget (⌘E)")
+                    .help(L("Move, resize, hide and add widgets (⌘E)", "Sposta, ridimensiona, nascondi e aggiungi i widget (⌘E)"))
             }
             // ⌘1, ⌘2, ⌘3: the periods, from the keyboard.
             ForEach(Array(DashRange.allCases.enumerated()), id: \.offset) { i, range in
@@ -547,12 +564,11 @@ struct DashboardContent: View {
 
     /// The period in full under the title: what every figure below counts.
     private var periodLine: String {
-        let it = Locale(identifier: "it_IT")
-        let from = model.periodStart.formatted(.dateTime.day().month(.wide).locale(it))
+        let from = model.periodStart.formatted(.dateTime.day().month(.wide).locale(Loc.locale))
         switch model.range {
-        case .week: return "Ultimi 7 giorni, dal \(from) a oggi"
-        case .month: return "Ultimi 30 giorni, dal \(from) a oggi"
-        case .all: return "Tutto lo storico, dal \(from) a oggi"
+        case .week: return L("Last 7 days, from \(from) to today", "Ultimi 7 giorni, dal \(from) a oggi")
+        case .month: return L("Last 30 days, from \(from) to today", "Ultimi 30 giorni, dal \(from) a oggi")
+        case .all: return L("Full history, from \(from) to today", "Tutto lo storico, dal \(from) a oggi")
         }
     }
 }
@@ -580,12 +596,16 @@ struct TodayWidget: View {
 
     var body: some View {
         let t = model.today
-        WidgetChrome(role: .figure, title: "Oggi") {
+        let yesterday = decimal(t.yesterdayHours)
+        WidgetChrome(role: .figure, title: L("Today", "Oggi")) {
             FigureView(number: t.hours, format: { decimal($0) }, unit: "h",
-                       caption: Text(t.count == 0 ? "ancora niente: Claude si sta stiracchiando. Ieri \(decimal(t.yesterdayHours)) h"
-                                                  : "\(t.count) task, ieri \(decimal(t.yesterdayHours)) h")) {
+                       caption: Text(t.count == 0
+                                     ? L("nothing yet: Claude is still stretching. Yesterday \(yesterday) h",
+                                         "ancora niente: Claude si sta stiracchiando. Ieri \(yesterday) h")
+                                     : L("\(t.count) task\(t.count == 1 ? "" : "s"), yesterday \(yesterday) h",
+                                         "\(t.count) task, ieri \(yesterday) h"))) {
                 MiniBars(values: t.hourly).frame(maxWidth: barsWidth(size))
-                    .help("Ore di lavoro per ora di inizio, da mezzanotte")
+                    .help(L("Hours of work by start hour, from midnight", "Ore di lavoro per ora di inizio, da mezzanotte"))
             }
         }
     }
@@ -598,11 +618,11 @@ struct HoursWidget: View {
     var body: some View {
         let s = model.stats
         let change = model.range.before.flatMap { label in model.previous.flatMap { changeText(s.hours, $0.hours, label) } }
-        WidgetChrome(role: .figure, title: "Ore di lavoro") {
+        WidgetChrome(role: .figure, title: L("Hours worked", "Ore di lavoro")) {
             FigureView(number: s.hours, format: { decimal($0) }, unit: "h",
                        caption: Text([model.periodText, change].compactMap { $0 }.joined(separator: ", "))) {
                 MiniBars(values: dailySeries(s.days, from: model.periodStart)).frame(maxWidth: barsWidth(size))
-                    .help("Ore al giorno nel periodo")
+                    .help(L("Hours per day in the period", "Ore al giorno nel periodo"))
             }
         }
     }
@@ -616,7 +636,7 @@ struct HitRateWidget: View {
         let s = model.stats
         let pct = s.withEstimate == 0 ? nil : Double(s.inside) / Double(s.withEstimate) * 100
         let before = model.previous.flatMap { $0.withEstimate == 0 ? nil : Double($0.inside) / Double($0.withEstimate) * 100 }
-        WidgetChrome(role: .figure, title: "Stime nella forchetta") {
+        WidgetChrome(role: .figure, title: L("Estimates in range", "Stime nella forchetta")) {
             FigureView(number: pct ?? 0, format: { pct == nil ? "–" : "\(safeInt($0.rounded()))" }, unit: "%", caption: caption(pct, before)) {
                 MiniBars(values: Outcome.dashOrder.map { Double(s.outcomes[$0] ?? 0) },
                          colors: Outcome.dashOrder.map { $0.palette[0] })
@@ -629,12 +649,15 @@ struct HitRateWidget: View {
     /// "95 su 153 stime", and the change in points against the period before, green or orange.
     private func caption(_ pct: Double?, _ before: Double?) -> Text {
         let s = model.stats
-        let base = Text("\(s.inside) su \(s.withEstimate) stime")
+        let inside = Loc.integer(s.inside), all = Loc.integer(s.withEstimate) // grouped, as Text("…") did
+        let base = Text(L("\(inside) of \(all) estimates", "\(inside) su \(all) stime"))
         guard let pct, let before, let label = model.range.before else { return base }
         let d = safeInt((pct - before).rounded())
-        if d == 0 { return base + Text(", come nei \(label)") }
-        return base + Text(", ") + Text("\(d > 0 ? "+" : "−")\(abs(d)) punti").foregroundStyle(d > 0 ? DashColor.good : DashColor.bad)
-            + Text(" sui \(label)")
+        if d == 0 { return base + Text(L(", same as the \(label)", ", come nei \(label)")) }
+        let sign = d > 0 ? "+" : "−"
+        let points = L("\(sign)\(abs(d)) point\(abs(d) == 1 ? "" : "s")", "\(sign)\(abs(d)) punti")
+        return base + Text(", ") + Text(points).foregroundStyle(d > 0 ? DashColor.good : DashColor.bad)
+            + Text(L(" vs the \(label)", " sui \(label)"))
     }
 }
 
@@ -645,9 +668,11 @@ struct TasksWidget: View {
     var body: some View {
         let s = model.stats
         let change = model.range.before.flatMap { label in model.previous.flatMap { changeText(Double(s.count), Double($0.count), label) } }
-        WidgetChrome(role: .figure, title: "Task") {
+        let median = decimal(s.medianMinutes)
+        WidgetChrome(role: .figure, title: L("Tasks", "Task")) {
             FigureView(number: Double(s.count), format: { "\(safeInt($0.rounded()))" },
-                       caption: Text(["mediana \(decimal(s.medianMinutes)) min l'uno", change].compactMap { $0 }.joined(separator: ", ")))
+                       caption: Text([L("median \(median) min each", "mediana \(median) min l'uno"), change]
+                                        .compactMap { $0 }.joined(separator: ", ")))
         }
     }
 }
@@ -657,9 +682,10 @@ struct StreakWidget: View {
     let size: WidgetSize
 
     var body: some View {
-        WidgetChrome(role: .figure, title: "Serie migliore") {
-            FigureView(number: Double(stats.bestStreak), format: { "\(safeInt($0.rounded()))" }, unit: "di fila",
-                       caption: Text("stime nella forchetta una dopo l'altra, ora \(stats.currentStreak)")) {
+        WidgetChrome(role: .figure, title: L("Best streak", "Serie migliore")) {
+            FigureView(number: Double(stats.bestStreak), format: { "\(safeInt($0.rounded()))" }, unit: L("in a row", "di fila"),
+                       caption: Text(L("estimates in range one after another, now \(stats.currentStreak)",
+                                       "stime nella forchetta una dopo l'altra, ora \(stats.currentStreak)"))) {
                 // The latest outcomes, newest on the right: filled when inside the range.
                 HStack(spacing: 3) {
                     ForEach(Array(stats.recent.prefix(size.width > 1 ? 20 : 8).reversed().enumerated()), id: \.offset) { _, o in
@@ -687,20 +713,22 @@ struct NowWidget: View {
         let open = store.visible.filter { $0.state == .running || $0.state == .waiting || $0.state == .background }
         let waiting = open.filter { $0.state == .waiting }.count
         let running = open.count - waiting
+        let needYou = L("\(waiting) need\(waiting == 1 ? "s" : "") you", "\(waiting) ti \(waiting == 1 ? "aspetta" : "aspettano")")
         let summary = open.isEmpty ? lastDone
-            : [running > 0 ? "\(running) in corso" : nil, waiting > 0 ? "\(waiting) ti \(waiting == 1 ? "aspetta" : "aspettano")" : nil]
+            : [running > 0 ? L("\(running) running", "\(running) in corso") : nil, waiting > 0 ? needYou : nil]
                 .compactMap { $0 }.joined(separator: ", ")
         if size == .s1x1 {
-            WidgetChrome(role: .figure, title: "Adesso") {
-                FigureView(value: "\(open.count)", unit: "in corso",
-                           caption: waiting > 0 ? Text("\(waiting) ti \(waiting == 1 ? "aspetta" : "aspettano")").foregroundStyle(Color.orange)
-                                                : Text(open.isEmpty ? lastDone : "nessuno ti aspetta"))
+            WidgetChrome(role: .figure, title: L("Now", "Adesso")) {
+                FigureView(value: "\(open.count)", unit: L("running", "in corso"),
+                           caption: waiting > 0 ? Text(needYou).foregroundStyle(Color.orange)
+                                                : Text(open.isEmpty ? lastDone : L("nothing needs you", "nessuno ti aspetta")))
             }
         } else {
-            WidgetChrome(role: .plate, title: "Adesso", subtitle: summary) {
+            WidgetChrome(role: .plate, title: L("Now", "Adesso"), subtitle: summary) {
                 let done = store.visible.filter { $0.state == .done }
                 if open.isEmpty && (done.isEmpty || size.height == 1) {
-                    Text("Claude è in pausa caffè. Appena riparte, il task compare qui con la sua barra.")
+                    Text(L("Claude is on a coffee break. As soon as it starts again, the task shows up here with its bar.",
+                           "Claude è in pausa caffè. Appena riparte, il task compare qui con la sua barra."))
                         .font(.system(size: 12)).foregroundStyle(.secondary)
                 } else if open.isEmpty {
                     VStack(alignment: .leading, spacing: 14) {
@@ -722,7 +750,8 @@ struct NowWidget: View {
                             ForEach(shown) { TaskRow(item: $0, now: store.now, hidePrompts: store.hidePrompts) }
                         }
                         if open.count > shown.count {
-                            Text("Altri \(open.count - shown.count) nel pannello").font(.system(size: 11)).foregroundStyle(.secondary)
+                            Text(L("\(open.count - shown.count) more in the panel", "Altri \(open.count - shown.count) nel pannello"))
+                                .font(.system(size: 11)).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -731,9 +760,10 @@ struct NowWidget: View {
     }
 
     private var lastDone: String {
-        guard let last = store.visible.first(where: { $0.state == .done }) else { return "nessun task in corso" }
+        guard let last = store.visible.first(where: { $0.state == .done }) else { return L("no tasks running", "nessun task in corso") }
         let end = Date(timeIntervalSince1970: last.data.endTs ?? last.data.startTs)
-        return "nessun task in corso, l'ultimo è finito alle " + end.formatted(date: .omitted, time: .shortened)
+        let at = end.formatted(date: .omitted, time: .shortened)
+        return L("no tasks running, the last one ended at \(at)", "nessun task in corso, l'ultimo è finito alle " + at)
     }
 }
 
@@ -754,16 +784,17 @@ struct DaysWidget: View {
         let end = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: Date())) ?? Date()
         let span = max(1, Int(end.timeIntervalSince(start) / 86400))
         let short = size.height == 1
-        WidgetChrome(role: .plate, title: "Ore al giorno",
-                     subtitle: "\(model.periodText), media \(decimal(average)) h nei giorni di lavoro") {
+        WidgetChrome(role: .plate, title: L("Hours per day", "Ore al giorno"),
+                     subtitle: L("\(model.periodText), average \(decimal(average)) h on working days",
+                                 "\(model.periodText), media \(decimal(average)) h nei giorni di lavoro")) {
             Chart {
                 ForEach(s.days) { day in
-                    BarMark(x: .value("Giorno", day.date, unit: .day), y: .value("Ore", day.hours * intro))
+                    BarMark(x: .value(L("Day", "Giorno"), day.date, unit: .day), y: .value(L("Hours", "Ore"), day.hours * intro))
                         .foregroundStyle(DashColor.data)
                         .cornerRadius(2)
                 }
                 if average > 0 {
-                    RuleMark(y: .value("Media", average))
+                    RuleMark(y: .value(L("Average", "Media"), average))
                         .foregroundStyle(Color.primary.opacity(0.45))
                         .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                 }
@@ -806,9 +837,12 @@ struct HoursListWidget: View {
         let total = max(model.stats.hours, 0.000_1)
         if size == .s1x1 {
             let top = rows.first
-            WidgetChrome(role: .figure, title: projects ? "Progetto principale" : "Modello principale") {
+            WidgetChrome(role: .figure, title: projects ? L("Top project", "Progetto principale") : L("Top model", "Modello principale")) {
                 FigureView(value: top?.name ?? "–",
-                           caption: Text(top.map { "\(decimal($0.hours)) h, il \(safeInt(($0.hours / total * 100).rounded()))% del tempo" } ?? model.periodText),
+                           caption: Text(top.map { row -> String in
+                               let h = decimal(row.hours), pct = safeInt((row.hours / total * 100).rounded())
+                               return L("\(h) h, \(pct)% of the time", "\(h) h, il \(pct)% del tempo")
+                           } ?? model.periodText),
                            isName: true) {
                     if let name = top?.name {
                         if projects { ProjectMark(project: name, size: 30) } else { ModelGlyph(model: name, size: 22) }
@@ -816,8 +850,9 @@ struct HoursListWidget: View {
                 }
             }
         } else {
-            WidgetChrome(role: .plate, title: projects ? "Progetti" : "Modelli",
-                         subtitle: projects ? "dove vanno le ore di Claude, \(model.periodText)" : "chi ha lavorato di più, \(model.periodText)") {
+            WidgetChrome(role: .plate, title: projects ? L("Projects", "Progetti") : L("Models", "Modelli"),
+                         subtitle: projects ? L("where Claude's hours go, \(model.periodText)", "dove vanno le ore di Claude, \(model.periodText)")
+                                            : L("who worked the most, \(model.periodText)", "chi ha lavorato di più, \(model.periodText)")) {
                 HoursBars(rows: Array(rows.prefix(size.height == 1 ? 2 : 5)), total: total, inline: size.height == 1,
                           marks: projects ? .project : .model)
             }
@@ -908,8 +943,9 @@ struct OutcomesWidget: View {
     var body: some View {
         let wide = size.width >= 4
         let n = stats.withEstimate
-        WidgetChrome(role: .hero, title: "Gli esiti delle stime",
-                     subtitle: n == 0 ? "nessuna stima nel periodo" : "\(n) task con la stima di Claude") {
+        WidgetChrome(role: .hero, title: L("How the estimates went", "Gli esiti delle stime"),
+                     subtitle: n == 0 ? L("no estimates in the period", "nessuna stima nel periodo")
+                                      : L("\(n) task\(n == 1 ? "" : "s") with Claude's estimate", "\(n) task con la stima di Claude")) {
             VStack(alignment: .leading, spacing: 9) {
                 OutcomeBar(stats: stats, height: wide ? 34 : 26)
                 if wide {
@@ -983,20 +1019,24 @@ struct MissesWidget: View {
     var body: some View {
         let rows = size.height >= 3 ? 9 : 5
         let all = stats.overall
-        WidgetChrome(role: .plate, title: "Dove sbagliano le stime",
-                     subtitle: "\(period), in tutto \(safeInt((all.share * 100).rounded()))% nella forchetta e reale/stima ×\(decimal(all.ratio)): in arancione chi fa peggio") {
+        let pct = safeInt((all.share * 100).rounded()), ratio = decimal(all.ratio)
+        WidgetChrome(role: .plate, title: L("Where the estimates miss", "Dove sbagliano le stime"),
+                     subtitle: L("\(period), overall \(pct)% in range and actual/est. ×\(ratio): the worst ones in orange",
+                                 "\(period), in tutto \(pct)% nella forchetta e reale/stima ×\(ratio): in arancione chi fa peggio")) {
             if size.width >= 3 {
                 HStack(alignment: .top, spacing: 26) {
-                    AccuracyTable(title: "Per tipo di lavoro", rows: Array(stats.byKind.prefix(rows)), overall: all)
-                        .help("Il tipo scritto da Claude nel ⏱: quanti strumenti pensa di usare")
-                    AccuracyTable(title: "Per modello", rows: Array(stats.accuracyByModel.prefix(rows)), overall: all, marks: .model)
+                    AccuracyTable(title: L("By kind of work", "Per tipo di lavoro"), rows: Array(stats.byKind.prefix(rows)), overall: all)
+                        .help(L("The kind Claude writes in the ⏱ line: how many tools it expects to use",
+                                "Il tipo scritto da Claude nel ⏱: quanti strumenti pensa di usare"))
+                    AccuracyTable(title: L("By model", "Per modello"), rows: Array(stats.accuracyByModel.prefix(rows)), overall: all, marks: .model)
                     if size.width >= 4 {
-                        AccuracyTable(title: "Per progetto", rows: Array(stats.accuracyByProject.prefix(rows)), overall: all, marks: .project)
+                        AccuracyTable(title: L("By project", "Per progetto"), rows: Array(stats.accuracyByProject.prefix(rows)),
+                                      overall: all, marks: .project)
                     }
                 }
             } else {
                 VStack(alignment: .leading, spacing: 10) {
-                    AccuracyTable(title: "Per tipo di lavoro", rows: Array(stats.byKind.prefix(4)), overall: all)
+                    AccuracyTable(title: L("By kind of work", "Per tipo di lavoro"), rows: Array(stats.byKind.prefix(4)), overall: all)
                     if let worst = worst {
                         Text(worst).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
                     }
@@ -1011,7 +1051,8 @@ struct MissesWidget: View {
         let pick = { (rows: [DashStats.Accuracy]) in rows.filter { $0.count >= 5 && $0.share < floor }.min { $0.share < $1.share } }
         let parts = [pick(stats.accuracyByModel).map { "\($0.name) \(safeInt(($0.share * 100).rounded()))%" },
                      pick(stats.accuracyByProject).map { "\($0.name) \(safeInt(($0.share * 100).rounded()))%" }].compactMap { $0 }
-        return parts.isEmpty ? nil : "Più spesso fuori: " + parts.joined(separator: ", ")
+        let list = parts.joined(separator: ", ")
+        return parts.isEmpty ? nil : L("Most often off: \(list)", "Più spesso fuori: " + list)
     }
 }
 
@@ -1028,16 +1069,16 @@ struct AccuracyTable: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text("stime").frame(width: 28, alignment: .trailing)
-                Text("in forchetta").frame(width: 70, alignment: .trailing)
-                Text("reale/stima").frame(width: 56, alignment: .trailing)
+                Text(L("est.", "stime")).frame(width: 28, alignment: .trailing)
+                Text(L("in range", "in forchetta")).frame(width: 70, alignment: .trailing)
+                Text(L("actual/est.", "reale/stima")).frame(width: 56, alignment: .trailing)
             }
             .font(.system(size: 10.5))
             .foregroundStyle(.tertiary)
             .lineLimit(1)
             Rectangle().fill(Color.primary.opacity(0.1)).frame(height: 0.5)
             if rows.isEmpty {
-                Text("Ancora poche stime.").font(.system(size: 11)).foregroundStyle(.secondary)
+                Text(L("Not enough estimates yet.", "Ancora poche stime.")).font(.system(size: 11)).foregroundStyle(.secondary)
             }
             ForEach(rows) { line($0) }
         }
@@ -1050,10 +1091,10 @@ struct AccuracyTable: View {
         return HStack(alignment: .center, spacing: 8) {
             HStack(spacing: 5) {
                 markView(marks, r.name, size: 12)
-                Text(r.name).font(.system(size: 12)).lineLimit(1).truncationMode(.middle)
+                Text(r.label).font(.system(size: 12)).lineLimit(1).truncationMode(.middle)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .help(r.name)
+            .help(r.label)
             Text("\(r.count)").font(.timer(11, .regular)).foregroundStyle(.secondary).frame(width: 28, alignment: .trailing)
             HStack(spacing: 6) {
                 GeometryReader { geo in
@@ -1071,7 +1112,8 @@ struct AccuracyTable: View {
             Text("×\(decimal(r.ratio))").font(.timer(12, .medium))
                 .foregroundStyle(slower ? DashColor.bad : Color.primary)
                 .frame(width: 56, alignment: .trailing)
-                .help(r.ratio >= 1 ? "di solito dura \(decimal(r.ratio)) volte la stima" : "di solito finisce prima della stima")
+                .help(r.ratio >= 1 ? L("usually takes \(decimal(r.ratio)) times the estimate", "di solito dura \(decimal(r.ratio)) volte la stima")
+                      : L("usually finishes before the estimate", "di solito finisce prima della stima"))
         }
     }
 }
@@ -1082,8 +1124,9 @@ struct ScatterWidget: View {
     @Environment(\.dashIntro) private var intro
 
     var body: some View {
-        WidgetChrome(role: .plate, title: "Stima e tempo reale",
-                     subtitle: "un punto per task: in orizzontale la stima, in verticale il tempo reale") {
+        WidgetChrome(role: .plate, title: L("Estimate vs actual time", "Stima e tempo reale"),
+                     subtitle: L("one dot per task: the estimate across, the actual time up",
+                                 "un punto per task: in orizzontale la stima, in verticale il tempo reale")) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 12) {
                     ForEach(Outcome.dashOrder, id: \.self) { o in
@@ -1094,14 +1137,16 @@ struct ScatterWidget: View {
                     }
                 }
                 let lo = 5.0, hi = max(3600.0, (stats.points.map { max($0.real, $0.estimate) }.max() ?? 0) * 1.2)
+                let estimate = L("Estimate", "Stima"), actual = L("Actual", "Reale")
                 Chart {
                     ForEach([lo, hi], id: \.self) { v in
-                        LineMark(x: .value("Stima", v), y: .value("Reale", v), series: .value("Linea", "stima perfetta"))
+                        LineMark(x: .value(estimate, v), y: .value(actual, v),
+                                 series: .value(L("Line", "Linea"), L("perfect estimate", "stima perfetta")))
                             .foregroundStyle(Color.secondary.opacity(0.6))
                             .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
                     }
                     ForEach(stats.points) { p in
-                        PointMark(x: .value("Stima", max(lo, p.estimate)), y: .value("Reale", max(lo, p.real)))
+                        PointMark(x: .value(estimate, max(lo, p.estimate)), y: .value(actual, max(lo, p.real)))
                             .foregroundStyle(p.outcome.palette[0].opacity(intro))
                             .symbol(p.outcome.symbol)
                             .symbolSize(30)
@@ -1130,19 +1175,29 @@ struct HeatWidget: View {
     let stats: DashStats
     let size: WidgetSize
     @Environment(\.dashIntro) private var intro
-    private let days = ["lun", "mar", "mer", "gio", "ven", "sab", "dom"]
+    /// Monday first.
+    private var shortDays: [String] {
+        [L("Mon", "lun"), L("Tue", "mar"), L("Wed", "mer"), L("Thu", "gio"), L("Fri", "ven"), L("Sat", "sab"), L("Sun", "dom")]
+    }
 
     var body: some View {
         let top = max(1, stats.heat.flatMap { $0 }.max() ?? 1)
+        let days = shortDays
         if size == .s1x1 {
             let peak = (0..<7).flatMap { d in (0..<24).map { (d, $0) } }.max { stats.heat[$0.0][$0.1] < stats.heat[$1.0][$1.1] }
-            let longDays = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"]
-            WidgetChrome(role: .figure, title: "Ora di punta") {
+            let longDays = [L("Monday", "lunedì"), L("Tuesday", "martedì"), L("Wednesday", "mercoledì"), L("Thursday", "giovedì"),
+                            L("Friday", "venerdì"), L("Saturday", "sabato"), L("Sunday", "domenica")]
+            WidgetChrome(role: .figure, title: L("Peak hour", "Ora di punta")) {
                 FigureView(value: peak.map { "\($0.1):00" } ?? "–",
-                           caption: Text(peak.map { "il \(longDays[$0.0]), \(top) task avviati in quell'ora" } ?? "nessun task"))
+                           caption: Text(peak.map { p -> String in
+                               let day = longDays[p.0]
+                               return L("on \(day)s, \(top) task\(top == 1 ? "" : "s") started in that hour",
+                                        "il \(day), \(top) task avviati in quell'ora")
+                           } ?? L("no tasks", "nessun task")))
             }
         } else {
-            WidgetChrome(role: .plate, title: "Quando lavori", subtitle: "task avviati per giorno della settimana e ora") {
+            WidgetChrome(role: .plate, title: L("When you work", "Quando lavori"),
+                         subtitle: L("tasks started by weekday and hour", "task avviati per giorno della settimana e ora")) {
                 VStack(spacing: 3) {
                     HStack(spacing: 3) {
                         Text("").frame(width: 28)
@@ -1159,7 +1214,7 @@ struct HeatWidget: View {
                                 RoundedRectangle(cornerRadius: 2.5)
                                     .fill(n == 0 ? Color.primary.opacity(0.05) : DashColor.data.opacity((0.2 + 0.8 * Double(n) / Double(top)) * intro))
                                     .frame(maxWidth: .infinity, maxHeight: 22)
-                                    .help("\(days[d]) ore \(h): \(n) task")
+                                    .help(L("\(days[d]) \(h):00, \(n) task\(n == 1 ? "" : "s")", "\(days[d]) ore \(h): \(n) task"))
                             }
                         }
                     }
@@ -1178,8 +1233,10 @@ struct HistoryWidget: View {
     var body: some View {
         let rows = model.history
         let wide = size.width >= 3
-        WidgetChrome(role: .plate, title: "Storico", subtitle: "\(model.stats.count) task, \(model.periodText)") {
-            TextField("Cerca nei prompt o nei progetti", text: $model.query)
+        let count = model.stats.count
+        WidgetChrome(role: .plate, title: L("History", "Storico"),
+                     subtitle: L("\(count) task\(count == 1 ? "" : "s"), \(model.periodText)", "\(count) task, \(model.periodText)")) {
+            TextField(L("Search prompts and projects", "Cerca nei prompt o nei progetti"), text: $model.query)
                 .textFieldStyle(.roundedBorder)
                 .frame(width: wide ? 260 : 170)
         } content: {
@@ -1188,21 +1245,27 @@ struct HistoryWidget: View {
                 // From the mine: only the tasks of one find; the ✕ shows them all again.
                 HStack(spacing: 6) {
                     OreIcon(ore: f.ore, size: 16)
-                    Text("Solo \(f.ore.name.lowercased())" + (f.week.map { _ in ", quella settimana" } ?? "") + ": \(rows.count) prompt")
+                    let ore = f.ore.name.lowercased(), n = rows.count
+                    Text(L("Only \(ore)\(f.week == nil ? "" : ", that week"): \(n) prompt\(n == 1 ? "" : "s")",
+                           "Solo \(ore)" + (f.week.map { _ in ", quella settimana" } ?? "") + ": \(n) prompt"))
                         .font(.system(size: 12, weight: .semibold))
                     Button { model.mineFilter = nil } label: { Image(systemName: "xmark.circle.fill") }
-                        .buttonStyle(.plain).foregroundStyle(.secondary).help("Mostra tutti i prompt")
+                        .buttonStyle(.plain).foregroundStyle(.secondary).help(L("Show all prompts", "Mostra tutti i prompt"))
                 }
             }
             if rows.isEmpty {
-                Text(model.mineFilter != nil ? "Nessun prompt con questo minerale." : "Nessun prompt contiene questo testo. Magari l'avevi scritto con un refuso?").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text(model.mineFilter != nil ? L("No prompts with this ore.", "Nessun prompt con questo minerale.")
+                     : L("No prompt contains this text. A typo, maybe?",
+                         "Nessun prompt contiene questo testo. Magari l'avevi scritto con un refuso?"))
+                    .font(.system(size: 12)).foregroundStyle(.secondary)
             } else if DashDebug.snapshot {
                 list(Array(rows.prefix(max(1, (size.height * 126 - 104) / 43))), wide: wide)
             } else {
                 ScrollView {
                     list(rows, wide: wide).padding(.trailing, 8)
                     if rows.count == model.historyLimit {
-                        Text("Mostrati i \(model.historyLimit) più recenti: cerca per trovarne altri.")
+                        Text(L("Showing the \(model.historyLimit) most recent: search to find the others.",
+                               "Mostrati i \(model.historyLimit) più recenti: cerca per trovarne altri."))
                             .font(.system(size: 11)).foregroundStyle(.secondary).padding(.top, 6)
                     }
                 }
@@ -1228,7 +1291,7 @@ struct HistoryRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Text(Date(timeIntervalSince1970: task.start).formatted(.dateTime.day().month(.twoDigits).hour().minute()))
+            Text(Date(timeIntervalSince1970: task.start).formatted(.dateTime.day().month(.twoDigits).hour().minute().locale(Loc.locale)))
                 .font(.timer(11, .regular)).foregroundStyle(.secondary).frame(width: 84, alignment: .leading)
             VStack(alignment: .leading, spacing: 1) {
                 Text(task.prompt.isEmpty ? "…" : task.prompt).font(.system(size: 12)).lineLimit(1).truncationMode(.tail)
@@ -1242,7 +1305,10 @@ struct HistoryRow: View {
                 .font(.system(size: 10.5)).foregroundStyle(.tertiary).lineLimit(1)
             }
             Spacer(minLength: 8)
-            Text(task.estimate.map { "\(clock(task.real)) su \(approxEstimate($0))" } ?? clock(task.real))
+            Text(task.estimate.map { est -> String in
+                let real = clock(task.real), approx = approxEstimate(est)
+                return L("\(real) vs \(approx)", "\(real) su \(approx)")
+            } ?? clock(task.real))
                 .font(.timer(11, .medium)).foregroundStyle(.secondary).fixedSize()
             HStack(spacing: 6) {
                 if let o = task.outcome {
@@ -1251,14 +1317,14 @@ struct HistoryRow: View {
                 }
             }
             .frame(width: wide ? 138 : 10, alignment: .leading)
-            .help(task.outcome?.name ?? "senza stima")
+            .help(task.outcome?.name ?? L("no estimate", "senza stima"))
             if let link {
                 Button { openChat(link) } label: { Image(systemName: "arrow.up.forward.square") }
                     .buttonStyle(.borderless)
-                    .help("Apri la chat")
+                    .help(L("Open the chat", "Apri la chat"))
             } else {
                 Image(systemName: "arrow.up.forward.square").foregroundStyle(.quaternary)
-                    .help("La chat non è nell'app Claude")
+                    .help(L("The chat isn't in the Claude app", "La chat non è nell'app Claude"))
             }
         }
         .padding(.vertical, 6)
@@ -1274,6 +1340,9 @@ final class DashboardController: NSObject, NSWindowDelegate {
     var store: TaskStore?
     private var window: NSWindow?
     private var model: DashboardModel?
+    private var languageObserver: NSObjectProtocol?
+
+    private static var title: String { L("Task analytics", "Analytics dei task") }
 
     func show() {
         guard let store else { return }
@@ -1284,7 +1353,11 @@ final class DashboardController: NSObject, NSWindowDelegate {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 820),
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                                   backing: .buffered, defer: false)
-            window.title = "Analytics dei task"
+            window.title = DashboardController.title
+            // The title follows the language, like the content.
+            languageObserver = NotificationCenter.default.addObserver(forName: Loc.changed, object: nil, queue: .main) { [weak self] _ in
+                self?.window?.title = DashboardController.title
+            }
             window.titlebarAppearsTransparent = true
             window.isReleasedWhenClosed = false
             window.contentViewController = NSHostingController(rootView: DashboardView(model: model))
@@ -1311,96 +1384,126 @@ struct SettingsView: View {
     @ObservedObject var store: TaskStore
     @ObservedObject var prefs: Prefs
     @ObservedObject var phone: PhoneServer
-    @State private var scriptNote: String?
+    /// The last script action's outcome, put in words when shown (a language switch reaches it).
+    @State private var scriptDone: ScriptDone?
+
+    private enum ScriptDone { case missing, copied, notWritten, saved, newCode }
+
+    private var scriptNote: String? {
+        switch scriptDone {
+        case .missing: return L("Script not found in the app: build it again.", "Script non trovato nell'app: rifai la build.")
+        case .copied: return L("Copied. On the iPhone: Scriptable > + > paste, and name it TaskETA.",
+                               "Copiato. Sull'iPhone: Scriptable > + > incolla, e chiamalo TaskETA.")
+        case .notWritten: return L("Couldn't write to iCloud Drive > Scriptable.", "Non riuscito a scrivere in iCloud Drive > Scriptable.")
+        case .saved: return L("Saved to iCloud Drive > Scriptable > TaskETA: it'll be on the iPhone shortly.",
+                              "Salvato in iCloud Drive > Scriptable > TaskETA: tra poco è anche sull'iPhone.")
+        case .newCode: return L("New code: put the script on the iPhone again, the old one can't get in any more.",
+                                "Codice nuovo: rimetti lo script sull'iPhone, quello vecchio non entra più.")
+        case nil: return nil
+        }
+    }
     @AppStorage(JohnCena.onKey) private var johnCena = true
+    @ObservedObject private var loc = Loc.shared
 
     var body: some View {
         Form {
-            Section("Dove vederli") {
-                Toggle("Pannello sul desktop", isOn: $prefs.panelVisible)
-                Toggle("Pannello corto, solo i conteggi", isOn: $store.compact)
-                Toggle("Apri la lista passando sul simbolo", isOn: $prefs.hoverOpen)
-                Toggle("Pulsante nella Touch Bar", isOn: $prefs.touchBarOn)
-                Toggle("Clic restando sopra con il puntatore", isOn: $prefs.dwellClick)
-                    .help("Su «Leggi l'analisi», «Apri la dashboard», le cartelle e «Altri»: si apre appena ci passi sopra, senza cliccare.")
+            Section {
+                // The same words in both languages, so anyone can find it.
+                Picker(selection: Binding(get: { loc.choice }, set: { Loc.shared.set($0) })) {
+                    ForEach(LangChoice.allCases) { Text($0.label).tag($0) }
+                } label: {
+                    Text(verbatim: "Language / Lingua")
+                }
             }
-            Section("Avvisi") {
-                Picker("Quando", selection: $prefs.notifyMode) {
+            Section(L("Where to see it", "Dove vederli")) {
+                Toggle(L("Panel on the desktop", "Pannello sul desktop"), isOn: $prefs.panelVisible)
+                Toggle(L("Short panel, counts only", "Pannello corto, solo i conteggi"), isOn: $store.compact)
+                Toggle(L("Open the list by hovering the icon", "Apri la lista passando sul simbolo"), isOn: $prefs.hoverOpen)
+                Toggle(L("Button in the Touch Bar", "Pulsante nella Touch Bar"), isOn: $prefs.touchBarOn)
+                Toggle(L("Click by hovering with the pointer", "Clic restando sopra con il puntatore"), isOn: $prefs.dwellClick)
+                    .help(L("On “Read the analysis”, “Open the dashboard”, the folders and “More”: it opens as soon as you hover over it, no click needed.",
+                            "Su «Leggi l'analisi», «Apri la dashboard», le cartelle e «Altri»: si apre appena ci passi sopra, senza cliccare."))
+            }
+            Section(L("Notifications", "Avvisi")) {
+                Picker(L("When", "Quando"), selection: $prefs.notifyMode) {
                     ForEach(NotifyMode.allCases) { Text($0.label).tag($0) }
                 }
-                Toggle("Quando un task finisce", isOn: $prefs.notifyDone)
+                Toggle(L("When a task finishes", "Quando un task finisce"), isOn: $prefs.notifyDone)
                     .disabled(prefs.notifyMode == .never)
-                Toggle("Quando Claude ti aspetta", isOn: $prefs.notifyWaiting)
+                Toggle(L("When Claude needs you", "Quando Claude ti aspetta"), isOn: $prefs.notifyWaiting)
                     .disabled(prefs.notifyMode == .never)
             }
-            Section("Privacy") {
-                Toggle("Nascondi prompt e titoli (condivisione schermo)", isOn: $store.hidePrompts)
-                Toggle("Mostra le run automatiche (claude -p)", isOn: $store.showAutomated)
+            Section(L("Privacy", "Privacy")) {
+                Toggle(L("Hide prompts and titles (screen sharing)", "Nascondi prompt e titoli (condivisione schermo)"), isOn: $store.hidePrompts)
+                Toggle(L("Show automated runs (claude -p)", "Mostra le run automatiche (claude -p)"), isOn: $store.showAutomated)
             }
-            Section("iPhone") {
-                Toggle("Widget sull'iPhone (stessa Wi-Fi del Mac)", isOn: $prefs.phoneOn)
+            Section(L("iPhone", "iPhone")) {
+                Toggle(L("Widget on the iPhone (same Wi-Fi as the Mac)", "Widget sull'iPhone (stessa Wi-Fi del Mac)"), isOn: $prefs.phoneOn)
                 if prefs.phoneOn {
                     ForEach([phone.note, phone.scriptNote].compactMap { $0 }, id: \.self) { note in
                         Text(note).font(.system(size: 11)).foregroundStyle(.secondary).textSelection(.enabled)
                     }
                     HStack {
-                        Button("Copia lo script") { copyScript() }
-                        Button("Mettilo in Scriptable") { saveScript() }
+                        Button(L("Copy the script", "Copia lo script")) { copyScript() }
+                        Button(L("Put it in Scriptable", "Mettilo in Scriptable")) { saveScript() }
                             .disabled(!FileManager.default.fileExists(atPath: PhoneScript.iCloudFolder.path))
-                        Button("Nuovo codice") { newToken() }
+                        Button(L("New code", "Nuovo codice")) { newToken() }
                     }
-                    Text(scriptNote ?? "Lo script si aggiorna da solo in iCloud Drive > Scriptable: sull'iPhone compare in Scriptable come TaskETA. Senza iCloud, «Copia lo script» lo mette negli appunti per incollarlo in un nuovo script.")
+                    Text(scriptNote ?? L("The script updates itself in iCloud Drive > Scriptable: on the iPhone it shows up in Scriptable as TaskETA. Without iCloud, “Copy the script” puts it on the clipboard, to paste into a new script.",
+                                         "Lo script si aggiorna da solo in iCloud Drive > Scriptable: sull'iPhone compare in Scriptable come TaskETA. Senza iCloud, «Copia lo script» lo mette negli appunti per incollarlo in un nuovo script."))
                         .font(.system(size: 11)).foregroundStyle(.secondary)
                 }
             }
-            Section("Gioco") {
+            Section(L("Game", "Gioco")) {
                 GameMoodPicker()
             }
-            Section("Sistema") {
-                Toggle("Apri al login", isOn: Binding(get: { prefs.loginOn }, set: { prefs.setLogin($0) }))
+            Section(L("System", "Sistema")) {
+                Toggle(L("Open at login", "Apri al login"), isOn: Binding(get: { prefs.loginOn }, set: { prefs.setLogin($0) }))
                 if let note = prefs.loginNote {
                     Text(note).font(.system(size: 11)).foregroundStyle(.secondary)
                 }
                 HStack {
-                    Button("Apri la dashboard") { DashboardController.shared.show() }
+                    Button(L("Open the dashboard", "Apri la dashboard")) { DashboardController.shared.show() }
                         .dwellClick { DashboardController.shared.show() }
-                    Button("Mostra la cartella dei file live") { prefs.openLiveFolder(store.dir) }
+                    Button(L("Show the live files folder", "Mostra la cartella dei file live")) { prefs.openLiveFolder(store.dir) }
                         .dwellClick { prefs.openLiveFolder(store.dir) }
                 }
-                Toggle("Esultanza di John Cena quando fai buca", isOn: $johnCena)
+                Toggle(L("John Cena cheer when you sink the ball", "Esultanza di John Cena quando fai buca"), isOn: $johnCena)
                 HStack {
-                    Button("Cartella dei suoni") {
+                    Button(L("Sounds folder", "Cartella dei suoni")) {
                         try? FileManager.default.createDirectory(at: JohnCena.soundsDir, withIntermediateDirectories: true)
                         NSWorkspace.shared.activateFileViewerSelecting([JohnCena.soundsDir])
                     }
-                    Button("Prova l'esultanza") { JohnCena.cheer(level: 3, always: true) }
+                    Button(L("Try the cheer", "Prova l'esultanza")) { JohnCena.cheer(level: 3, always: true) }
                 }
-                Text("Metti in questa cartella un tuo audio chiamato john-cena (mp3, m4a, wav o aiff): lo sentirai quando fai buca.")
+                Text(L("Put an audio file of yours named john-cena in this folder (mp3, m4a, wav or aiff): you'll hear it when you sink the ball.",
+                       "Metti in questa cartella un tuo audio chiamato john-cena (mp3, m4a, wav o aiff): lo sentirai quando fai buca."))
                     .font(.system(size: 11)).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
         .frame(width: 470)
+        .followsLanguage()
     }
 
     private func copyScript() {
         guard let text = PhoneScript.text(token: prefs.phoneToken) else {
-            scriptNote = "Script non trovato nell'app: rifai la build."
+            scriptDone = .missing
             return
         }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
-        scriptNote = "Copiato. Sull'iPhone: Scriptable > + > incolla, e chiamalo TaskETA."
+        scriptDone = .copied
     }
 
     private func saveScript() {
         let url = PhoneScript.iCloudFolder.appendingPathComponent("TaskETA.js")
         guard let text = PhoneScript.text(token: prefs.phoneToken),
               (try? text.write(to: url, atomically: true, encoding: .utf8)) != nil else {
-            scriptNote = "Non riuscito a scrivere in iCloud Drive > Scriptable."
+            scriptDone = .notWritten
             return
         }
-        scriptNote = "Salvato in iCloud Drive > Scriptable > TaskETA: tra poco è anche sull'iPhone."
+        scriptDone = .saved
         phone.syncScript()
     }
 
@@ -1411,7 +1514,7 @@ struct SettingsView: View {
         if FileManager.default.fileExists(atPath: saved.path) {
             saveScript()
         } else {
-            scriptNote = "Codice nuovo: rimetti lo script sull'iPhone, quello vecchio non entra più."
+            scriptDone = .newCode
         }
     }
 }
@@ -1422,13 +1525,20 @@ final class SettingsController {
     var prefs: Prefs?
     var phone: PhoneServer?
     private var window: NSWindow?
+    private var languageObserver: NSObjectProtocol?
+
+    private static var title: String { L("TaskETA Settings", "Impostazioni di TaskETA") }
 
     func show() {
         guard let store, let prefs, let phone else { return }
         if window == nil {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 470, height: 520),
                                   styleMask: [.titled, .closable], backing: .buffered, defer: false)
-            window.title = "Impostazioni di TaskETA"
+            window.title = SettingsController.title
+            // The title follows the language, like the content (switched from this very window).
+            languageObserver = NotificationCenter.default.addObserver(forName: Loc.changed, object: nil, queue: .main) { [weak self] _ in
+                self?.window?.title = SettingsController.title
+            }
             window.isReleasedWhenClosed = false
             let host = NSHostingController(rootView: SettingsView(store: store, prefs: prefs, phone: phone))
             host.sizingOptions = .preferredContentSize

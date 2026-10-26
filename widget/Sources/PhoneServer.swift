@@ -10,20 +10,60 @@ import SystemConfiguration
 final class PhoneServer: ObservableObject {
     static let port: UInt16 = 8765
     /// What the settings show under the switch: the address, or why the server is not running.
-    @Published private(set) var note: String?
+    var note: String? { serverState?.text }
     @Published private(set) var listening = false
     /// Where the script for Scriptable stands in iCloud Drive (see syncScript).
-    @Published private(set) var scriptNote: String?
+    var scriptNote: String? { scriptState?.text }
+    /// The two notes kept as what happened and put into words when shown: they follow the language.
+    @Published private var serverState: ServerNote?
+    @Published private var scriptState: ScriptNote?
 
     private let store: TaskStore
     private let prefs: Prefs
     private var listener: NWListener?
     private var syncTimer: Timer?
+    private var languageObserver: NSObjectProtocol?
     private let queue = DispatchQueue(label: "io.github.matteoikarieth96.TaskETA.phone")
 
     init(store: TaskStore, prefs: Prefs) {
         self.store = store
         self.prefs = prefs
+        // The script carries the language: written again at once, so the iPhone has it at its next refresh.
+        languageObserver = NotificationCenter.default.addObserver(forName: Loc.changed, object: nil, queue: .main) { [weak self] _ in
+            guard let self, self.listener != nil else { return }
+            self.syncScript()
+        }
+    }
+
+    private enum ServerNote {
+        case portFailed(String), listening, stopped(String)
+
+        var text: String {
+            switch self {
+            case .portFailed(let error):
+                return L("Can't open port \(PhoneServer.port): \(error)", "Non riesco ad aprire la porta \(PhoneServer.port): \(error)")
+            case .listening: return L("Listening on \(PhoneServer.address)", "In ascolto su \(PhoneServer.address)")
+            case .stopped(let error): return L("Server stopped: \(error)", "Server fermo: \(error)")
+            }
+        }
+    }
+
+    private enum ScriptNote {
+        case noFolder, upToDate, written(Date), failed(String)
+
+        var text: String {
+            switch self {
+            case .noFolder:
+                return L("Scriptable's folder not found in iCloud: on the iPhone, turn on iCloud Drive for Scriptable.",
+                         "Cartella di Scriptable in iCloud non trovata: sull'iPhone attiva iCloud Drive per Scriptable.")
+            case .upToDate: return L("Script in iCloud Drive > Scriptable, up to date.", "Script in iCloud Drive > Scriptable, aggiornato.")
+            case .written(let date):
+                let time = date.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(Loc.locale))
+                return L("Script updated in iCloud Drive > Scriptable at \(time).", "Script aggiornato in iCloud Drive > Scriptable alle \(time).")
+            case .failed(let error):
+                return L("Can't write the script to iCloud: \(error)", "Non riesco a scrivere lo script in iCloud: \(error)")
+            }
+        }
     }
 
     /// The address the widget calls: this Mac's Bonjour name, which follows it when its IP changes.
@@ -67,7 +107,7 @@ final class PhoneServer: ObservableObject {
             syncScript()
             syncTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.syncScript() }
         } catch {
-            note = "Non riesco ad aprire la porta \(Self.port): \(error.localizedDescription)"
+            serverState = .portFailed(error.localizedDescription)
         }
     }
 
@@ -76,19 +116,19 @@ final class PhoneServer: ObservableObject {
         listener = nil
         syncTimer?.invalidate()
         syncTimer = nil
-        scriptNote = nil
+        scriptState = nil
         listening = false
-        note = nil
+        serverState = nil
     }
 
     private func update(_ state: NWListener.State) {
         switch state {
         case .ready:
             listening = true
-            note = "In ascolto su \(Self.address)"
+            serverState = .listening
         case .failed(let error):
             listening = false
-            note = "Server fermo: \(error.localizedDescription)"
+            serverState = .stopped(error.localizedDescription)
             listener?.cancel()
             listener = nil
         case .cancelled:
@@ -100,16 +140,16 @@ final class PhoneServer: ObservableObject {
 
     /// Keeps iCloud Drive > Scriptable > TaskETA.js the same as this app's script, with the
     /// address, the IP and the code in it: on the iPhone it just shows up in Scriptable, nothing to
-    /// copy. Checked every minute (a new build, a new code, a new IP); written only when different.
+    /// copy. Checked every minute (a new build, a new code, a new IP) and when the language changes
+    /// (the script speaks it); written only when different.
     func syncScript() {
         let folder = PhoneScript.iCloudFolder
         guard FileManager.default.fileExists(atPath: folder.path) else {
-            scriptNote = "Cartella di Scriptable in iCloud non trovata: sull'iPhone attiva iCloud Drive per Scriptable."
+            scriptState = .noFolder
             return
         }
         guard let text = PhoneScript.text(token: prefs.phoneToken) else { return }
         let url = folder.appendingPathComponent("TaskETA.js")
-        let time = Date().formatted(date: .omitted, time: .shortened)
         // Written again only when the app's own script changes (or the file is gone): an edit or a
         // save made on the iPhone is never fought over.
         // FNV-1a of the text: the same from one launch to the next (hashValue is not).
@@ -119,15 +159,18 @@ final class PhoneServer: ObservableObject {
         let current = try? String(contentsOf: url, encoding: .utf8)
         if let current, current.contains("\"\(prefs.phoneToken)\""), written == stamp || current == text {
             UserDefaults.standard.set(stamp, forKey: "phoneScriptWritten")
-            if scriptNote?.hasPrefix("Script") != true { scriptNote = "Script in iCloud Drive > Scriptable, aggiornato." }
+            switch scriptState {
+            case .upToDate?, .written?: break
+            default: scriptState = .upToDate
+            }
             return
         }
         do {
             try text.write(to: url, atomically: true, encoding: .utf8)
             UserDefaults.standard.set(stamp, forKey: "phoneScriptWritten")
-            scriptNote = "Script aggiornato in iCloud Drive > Scriptable alle \(time)."
+            scriptState = .written(Date())
         } catch {
-            scriptNote = "Non riesco a scrivere lo script in iCloud: \(error.localizedDescription)"
+            scriptState = .failed(error.localizedDescription)
         }
     }
 
@@ -234,13 +277,14 @@ final class PhoneServer: ObservableObject {
         case .background:
             if let over = item.overrunText(at: now) { return over }
             let jobs = item.data.bgJobs ?? []
-            guard !hidePrompts, let first = jobs.first, !first.isEmpty else { return "job in background" }
-            return jobs.count == 1 ? first : "\(jobs.count) job: \(first)…"
+            guard !hidePrompts, let first = jobs.first, !first.isEmpty else { return L("background jobs", "job in background") }
+            return jobs.count == 1 ? first : L("\(jobs.count) jobs: \(first)…", "\(jobs.count) job: \(first)…")
         case .stale:
-            return "fermo da \(clock(item.quiet ?? 0))"
+            return L("stalled for \(clock(item.quiet ?? 0))", "fermo da \(clock(item.quiet ?? 0))")
         case .done:
             let end = Date(timeIntervalSince1970: item.data.endTs ?? item.data.startTs)
-            let at = "alle " + end.formatted(date: .omitted, time: .shortened)
+            let time = end.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(Loc.locale))
+            let at = L("at \(time)", "alle " + time)
             return item.overrunText(at: now, short: true).map { "\($0), \(at)" } ?? at
         }
     }
@@ -307,6 +351,7 @@ struct PhoneStatus: Encodable {
     var themes: [String]? = nil              // the widget styles won so far (WidgetTheme)
     var themeHints: [String: String]? = nil  // how to win the others
     var theme: String? = nil                 // the style picked on the Mac (PhoneTheme), "auto" until one won is picked
+    var lang = Loc.lang.rawValue             // the language of the texts above, which the script follows too
 }
 
 struct PhoneTask: Encodable {
@@ -340,7 +385,7 @@ extension Pace {
     }
 }
 
-/// The Scriptable script with this Mac's address and token already in it.
+/// The Scriptable script with this Mac's address, token and language already in it.
 enum PhoneScript {
     /// Scriptable's folder in iCloud Drive, there once Scriptable runs on the iPhone with iCloud on.
     static var iCloudFolder: URL {
@@ -354,5 +399,6 @@ enum PhoneScript {
         return template.replacingOccurrences(of: "__TASKETA_URL__", with: PhoneServer.address)
             .replacingOccurrences(of: "__TASKETA_IP_URL__", with: PhoneServer.ipAddress.map { "http://\($0):\(PhoneServer.port)" } ?? "")
             .replacingOccurrences(of: "__TASKETA_TOKEN__", with: token)
+            .replacingOccurrences(of: "__TASKETA_LANG__", with: Loc.lang.rawValue)
     }
 }

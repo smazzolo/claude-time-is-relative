@@ -34,25 +34,25 @@ enum DashWidget: String, CaseIterable, Codable, Identifiable {
     /// The name in the "Aggiungi" menu and on the drag.
     var title: String {
         switch self {
-        case .today: return "Oggi"
-        case .hours: return "Ore di lavoro"
-        case .hitRate: return "Stime nella forchetta"
-        case .tasks: return "Task"
-        case .streak: return "Serie migliore"
-        case .now: return "Adesso"
-        case .days: return "Ore al giorno"
-        case .projects: return "Progetti"
-        case .models: return "Modelli"
-        case .outcomes: return "Gli esiti delle stime"
-        case .misses: return "Dove sbagliano le stime"
-        case .insights: return "Analisi della settimana"
-        case .scatter: return "Stima e tempo reale"
-        case .heat: return "Quando lavori"
-        case .history: return "Storico"
-        case .funStats: return "Statistiche inutili"
+        case .today: return L("Today", "Oggi")
+        case .hours: return L("Hours worked", "Ore di lavoro")
+        case .hitRate: return L("Estimates in range", "Stime nella forchetta")
+        case .tasks: return L("Tasks", "Task")
+        case .streak: return L("Best streak", "Serie migliore")
+        case .now: return L("Now", "Adesso")
+        case .days: return L("Hours per day", "Ore al giorno")
+        case .projects: return L("Projects", "Progetti")
+        case .models: return L("Models", "Modelli")
+        case .outcomes: return L("How the estimates went", "Gli esiti delle stime")
+        case .misses: return L("Where the estimates miss", "Dove sbagliano le stime")
+        case .insights: return L("Weekly analysis", "Analisi della settimana")
+        case .scatter: return L("Estimate vs actual time", "Stima e tempo reale")
+        case .heat: return L("When you work", "Quando lavori")
+        case .history: return L("History", "Storico")
+        case .funStats: return L("Useless stats", "Statistiche inutili")
         case .gems: return GameMood.current.cardTitle
-        case .minigolf: return "Minigolf"
-        case .campo: return "Il campo"
+        case .minigolf: return L("Mini golf", "Minigolf")
+        case .campo: return L("The Course", "Il campo")
         }
     }
 
@@ -413,19 +413,20 @@ struct EditableWidget: ViewModifier {
                             .foregroundStyle(Color.white, Color(white: 0.42))
                     }
                     .buttonStyle(.plain)
-                    .help("Nascondi «\(entry.widget.title)»: torna da Aggiungi")
-                    .accessibilityLabel("Nascondi \(entry.widget.title)")
+                    .help(L("Hide “\(entry.widget.title)”: bring it back from Add", "Nascondi «\(entry.widget.title)»: torna da Aggiungi"))
+                    .accessibilityLabel(L("Hide \(entry.widget.title)", "Nascondi \(entry.widget.title)"))
                     .offset(x: -12, y: -12)
                 }
                 .overlay(alignment: .topTrailing) {
                     HStack(spacing: 6) {
                         if entry.widget.hasSettings {
                             Button { settingsOpen = true } label: {
-                                Label(entry.widget == .projects ? "Loghi" : "Personalizza", systemImage: "slider.horizontal.3")
+                                Label(entry.widget == .projects ? L("Logos", "Loghi") : L("Customize", "Personalizza"), systemImage: "slider.horizontal.3")
                                     .font(.system(size: 11, weight: .semibold))
                             }
                             .buttonStyle(.plain)
-                            .help(entry.widget == .projects ? "I loghi dei progetti" : "Quali statistiche, il ×4, le parole da contare")
+                            .help(entry.widget == .projects ? L("The projects' logos", "I loghi dei progetti")
+                                  : L("Which stats, the ×4, the words to count", "Quali statistiche, il ×4, le parole da contare"))
                             .chip()
                             .popover(isPresented: $settingsOpen, arrowEdge: .bottom) {
                                 if entry.widget == .projects {
@@ -436,8 +437,8 @@ struct EditableWidget: ViewModifier {
                             }
                         }
                         Menu {
-                            Picker("Dimensione", selection: Binding(get: { entry.size },
-                                                                    set: { grid.resize(entry.widget, to: $0) })) {
+                            Picker(L("Size", "Dimensione"), selection: Binding(get: { entry.size },
+                                                                               set: { grid.resize(entry.widget, to: $0) })) {
                                 ForEach(entry.widget.sizes) { Text($0.label).tag($0) }
                             }
                             .pickerStyle(.inline)
@@ -447,7 +448,7 @@ struct EditableWidget: ViewModifier {
                         }
                         .menuStyle(.borderlessButton)
                         .fixedSize()
-                        .help("Dimensione di «\(entry.widget.title)»")
+                        .help(L("Size of “\(entry.widget.title)”", "Dimensione di «\(entry.widget.title)»"))
                         .chip()
                     }
                     .offset(x: 6, y: -11)
@@ -674,8 +675,8 @@ struct DashWidgetView: View {
             if let store = DashboardController.shared.store ?? (DashDebug.flags.contains("demo") ? TaskStore.demo() : nil) {
                 NowWidget(store: store, size: size)
             } else {
-                WidgetChrome(role: size == .s1x1 ? .figure : .plate, title: "Adesso") {
-                    Text("I task in corso compaiono qui.").font(.system(size: 12)).foregroundStyle(.secondary)
+                WidgetChrome(role: size == .s1x1 ? .figure : .plate, title: L("Now", "Adesso")) {
+                    Text(L("Running tasks show up here.", "I task in corso compaiono qui.")).font(.system(size: 12)).foregroundStyle(.secondary)
                 }
             }
         case .days: DaysWidget(model: model, size: size)

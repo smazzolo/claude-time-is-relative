@@ -89,6 +89,16 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
     /// The demo, for a minute: the button goes through its states every 3 seconds and the full
     /// bar shows the demo sessions (6, to try the swipe). Then back to the real ones.
     private var demo: (start: Double, store: TaskStore)?
+    /// The Control Strip forgets system tray items when it starts again (after sleep, the lock screen, the
+    /// login window, a user switch…): these put the button back. Removed in stop().
+    private var observers: [(NotificationCenter, NSObjectProtocol)] = []
+    private var lastPresence: Double = 0
+    /// When the button was last seen out of every window (dropped), and when it last went back.
+    private var goneSince: Double?
+    private var lastReattach: Double = 0
+    private var reattached = 0
+    /// For TASKETA_DEBUG_DIR: whether the button sits in one of the Touch Bar's windows, and how often it went back.
+    var stateForDebug: String { "touchbar on=\(tray != nil) shown=\(button?.window != nil) panel=\(panel != nil) reattached=\(reattached)" }
 
     init(store: TaskStore) {
         self.store = store
@@ -116,14 +126,58 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
         tray = item
         PrivateTouchBar.addTray(item)
         PrivateTouchBar.setInControlStrip(Self.trayID, true)
+        lastPresence = store.now
         update()
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.update() } }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+        watchControlStrip()
+    }
+
+    /// After a wake, a screen wake, a user switch or an unlock: the button again, now and a few seconds later
+    /// (the Control Strip may start after the notice). On every app switch only the presence, which is cheap.
+    private func watchControlStrip() {
+        let workspace = NSWorkspace.shared.notificationCenter
+        let distributed = DistributedNotificationCenter.default()
+        let again: [(NotificationCenter, Notification.Name)] = [
+            (workspace, NSWorkspace.didWakeNotification), (workspace, NSWorkspace.screensDidWakeNotification),
+            (workspace, NSWorkspace.sessionDidBecomeActiveNotification),
+            (distributed, Notification.Name("com.apple.screenIsUnlocked")),
+        ]
+        for (center, name) in again {
+            observers.append((center, center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.reattach() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.reattach() }
+            }))
+        }
+        observers.append((workspace, workspace.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
+                                                           object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.assertPresence() }
+        }))
+    }
+
+    /// The tray item out and in again, then its place in the Control Strip.
+    private func reattach() {
+        guard let tray else { return }
+        closePanel()
+        PrivateTouchBar.removeTray(tray)
+        PrivateTouchBar.addTray(tray)
+        assertPresence()
+        reattached += 1
+        lastReattach = store.now
+        goneSince = nil
+    }
+
+    private func assertPresence() {
+        guard tray != nil else { return }
+        PrivateTouchBar.setInControlStrip(Self.trayID, true)
+        lastPresence = store.now
     }
 
     private func stop() {
         DistributedNotificationCenter.default().removeObserver(self, name: Self.demoNotice, object: nil)
+        for (center, token) in observers { center.removeObserver(token) }
+        observers = []
         demo = nil
         timer?.invalidate()
         timer = nil
@@ -172,12 +226,12 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
 
     private static func waitWord(_ kind: String?) -> String {
         switch kind {
-        case "question", "domanda": return "domanda"
-        case "plan", "piano": return "piano"
-        case "permission", "permesso": return "permesso"
-        case "choice", "scelta": return "scelta"
-        case "reply", "risposta": return "risposta"
-        default: return "ti aspetta"
+        case "question", "domanda": return L("question", "domanda")
+        case "plan", "piano": return L("plan", "piano")
+        case "permission", "permesso": return L("permission", "permesso")
+        case "choice", "scelta": return L("choice", "scelta")
+        case "reply", "risposta": return L("reply", "risposta")
+        default: return L("needs you", "ti aspetta")
         }
     }
 
@@ -188,27 +242,29 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
             let what = Self.waitWord(item.input?.kind)
             let since = now - (item.input?.ts ?? now)
             return ChipModel(key: item.key, glyph: "hand.raised.fill", glyphSize: 12, tint: .black, name: name,
-                             detail: wide ? "\(what), da \(Self.short(since))" : what, style: .waiting, progress: nil)
+                             detail: wide ? L("\(what), waiting \(Self.short(since))", "\(what), da \(Self.short(since))") : what,
+                             style: .waiting, progress: nil)
         case .running, .background:
             let elapsed = item.elapsed(at: now)
             var detail = Self.short(elapsed)
-            if wide, let est = item.estimateText { detail = "\(clock(elapsed)) su \(est)" }
+            if wide, let est = item.estimateText { detail = L("\(clock(elapsed)) of \(est)", "\(clock(elapsed)) su \(est)") }
             let running = item.state == .running
             return ChipModel(key: item.key, glyph: running ? "circle.fill" : "hourglass", glyphSize: running ? 7 : 12,
                              tint: running ? item.pace(at: now).touchBarFill : TB.white(0.6), name: name, detail: detail,
                              style: .normal, progress: item.estimate.map { elapsed / max($0, 1) })
         case .done:
-            var detail = "fatto"
+            var detail = L("done", "fatto")
             if wide, let est = item.estimate, est > 0 {
                 let real = item.elapsed(at: now)
-                detail = GameMood.current == .miniera ? "fatto, \(Ore(real: real, estimate: est, range: item.range).short)"
-                    : "fatto, \(GameMood.current.name(Gem(outcomeOf(real: real, estimate: est, range: item.range))))"
+                let result = GameMood.current == .miniera ? Ore(real: real, estimate: est, range: item.range).short
+                    : GameMood.current.name(Gem(outcomeOf(real: real, estimate: est, range: item.range)))
+                detail = L("done, \(result)", "fatto, \(result)")
             }
             return ChipModel(key: item.key, glyph: "checkmark", glyphSize: 12, tint: TB.white(0.6), name: name,
                              detail: detail, style: .done, progress: nil)
         case .stale:
             return ChipModel(key: item.key, glyph: "pause.circle", glyphSize: 12, tint: TB.white(0.45), name: name,
-                             detail: "fermo", style: .stale, progress: nil)
+                             detail: L("stalled", "fermo"), style: .stale, progress: nil)
         }
     }
 
@@ -217,7 +273,9 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
     func roundText() -> NSAttributedString {
         if GameMood.current == .miniera {
             let mine = MineStats.current(store.indexURL)
-            let text = NSMutableAttributedString(string: mine.blocks == 1 ? "1 blocco di diamante, " : "\(mine.blocks) blocchi di diamante, ", attributes: [
+            let blocks = mine.blocks == 1 ? L("1 Block of Diamond, ", "1 blocco di diamante, ")
+                : L("\(mine.blocks) Blocks of Diamond, ", "\(mine.blocks) blocchi di diamante, ")
+            let text = NSMutableAttributedString(string: blocks, attributes: [
                 .font: NSFont.systemFont(ofSize: 14), .foregroundColor: TB.white(0.6),
             ])
             text.append(NSAttributedString(string: "\(mine.toNext)/9", attributes: [
@@ -227,7 +285,9 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
         }
         let round = gemStats().round
         let score = CampoData.signed(round.holes.reduce(0) { $0 + CampoHole.toPar($1.gem) }, par: true)
-        let text = NSMutableAttributedString(string: "Giro \(round.number), buca \(round.holes.count)/\(GemStats.roundHoles), ", attributes: [
+        let line = L("Round \(round.number), hole \(round.holes.count)/\(GemStats.roundHoles), ",
+                     "Giro \(round.number), buca \(round.holes.count)/\(GemStats.roundHoles), ")
+        let text = NSMutableAttributedString(string: line, attributes: [
             .font: NSFont.systemFont(ofSize: 14), .foregroundColor: TB.white(0.6),
         ])
         text.append(NSAttributedString(string: score, attributes: [
@@ -243,6 +303,16 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
 
     private func update() {
         let now = store.now
+        // A safety net for a Control Strip that started again with no notice: its place, every 20 s.
+        if now - lastPresence >= 20 || now < lastPresence { assertPresence() }
+        // Shown, the button lives in one of the Touch Bar's windows; dropped, it has none. Out for 5 s
+        // (not while our full bar is up), it goes back, at most every 30 s.
+        if tray != nil, panel == nil, button?.window == nil {
+            if goneSince == nil { goneSince = now }
+            if let since = goneSince, now - since >= 5, now - lastReattach >= 30 { reattach() }
+        } else {
+            goneSince = nil
+        }
         if let panelView {
             panelView.refresh(now: now)
             if now - lastTouch > 20 { closePanel() }
@@ -260,15 +330,16 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
     /// sessions shown, the others made up, the worst cases included (3 waiting, 102 minutes).
     func demoStates() -> [(caption: String, model: StripModel)] {
         [
-            ("demo: ti aspetta", stripModel(now: store.now)),
-            ("3 ti aspettano", .waiting("ti aspetta", count: 3)),
-            ("1 in corso", .running(75, pace: .green, estimate: 120, high: 150, behind: [])),
-            ("2 in corso", .running(724, pace: .red, estimate: 300, high: 600, behind: [.green])),
-            ("4 in corso", .running(6125, pace: .yellow, estimate: 5000, high: 9000, behind: [.green, .green, .neutral])),
-            GameMood.current == .miniera ? ("minerale trovato", .ore(.smeraldo)) : ("buca chiusa", .hole(.sapphire)),
-            ("2 in background", .background(1300, count: 2)),
-            ("2 finite", .finished(count: 2)),
-            GameMood.current == .miniera ? ("niente in corso", .diamonds(3, blocks: 2)) : ("niente in corso", .round(11)),
+            (L("demo: needs you", "demo: ti aspetta"), stripModel(now: store.now)),
+            (L("3 need you", "3 ti aspettano"), .waiting(L("needs you", "ti aspetta"), count: 3)),
+            (L("1 running", "1 in corso"), .running(75, pace: .green, estimate: 120, high: 150, behind: [])),
+            (L("2 running", "2 in corso"), .running(724, pace: .red, estimate: 300, high: 600, behind: [.green])),
+            (L("4 running", "4 in corso"), .running(6125, pace: .yellow, estimate: 5000, high: 9000, behind: [.green, .green, .neutral])),
+            GameMood.current == .miniera ? (L("ore found", "minerale trovato"), .ore(.smeraldo)) : (L("hole closed", "buca chiusa"), .hole(.sapphire)),
+            (L("2 in background", "2 in background"), .background(1300, count: 2)),
+            (L("2 done", "2 finite"), .finished(count: 2)),
+            GameMood.current == .miniera ? (L("nothing running", "niente in corso"), .diamonds(3, blocks: 2))
+                : (L("nothing running", "niente in corso"), .round(11)),
         ]
     }
 
@@ -379,7 +450,13 @@ struct ChipModel: Equatable {
 /// A session in the full Touch Bar: glyph, name cut at the end, the time (or what Claude waits
 /// for) on the right, and a 2-point line of the time gone against the estimate. A real button.
 final class TaskChip: NSButton {
-    var model: ChipModel { didSet { if model != oldValue { needsDisplay = true } } }
+    var model: ChipModel {
+        didSet {
+            guard model != oldValue else { return }
+            needsDisplay = true
+            setAccessibilityLabel("\(model.name), \(model.detail)")
+        }
+    }
 
     init(model: ChipModel, target: AnyObject, action: Selector) {
         self.model = model
@@ -465,7 +542,9 @@ struct StripModel: Equatable {
         let n = behind.count + 1
         var model = StripModel(fill: .gradient(light, deep), ink: pace == .yellow ? TB.ink : .white, text: clock(elapsed),
                                behind: behind.map(\.touchBarFill),
-                               label: n == 1 ? "In corso, \(clock(elapsed))" : "\(n) sessioni in corso, la più a rischio a \(clock(elapsed))")
+                               label: n == 1 ? L("Running, \(clock(elapsed))", "In corso, \(clock(elapsed))")
+                                   : L("\(n) sessions running, the most at risk at \(clock(elapsed))",
+                                       "\(n) sessioni in corso, la più a rischio a \(clock(elapsed))"))
         if let estimate, estimate > 0 {
             let scale = barScale(elapsed: elapsed, estimate: estimate, high: high)
             model.filled = min(1, max(0, elapsed / scale))
@@ -478,7 +557,8 @@ struct StripModel: Equatable {
     static func waiting(_ word: String, count: Int) -> StripModel {
         StripModel(fill: .gradient(TB.waitingLight, TB.waiting), ink: TB.ink, glyph: "hand.raised.fill", text: word,
                    behind: Array(repeating: TB.waiting, count: count - 1),
-                   label: count == 1 ? "Una sessione ti aspetta: \(word)" : "\(count) sessioni ti aspettano")
+                   label: count == 1 ? L("A session needs you: \(word)", "Una sessione ti aspetta: \(word)")
+                       : L("\(count) sessions need you", "\(count) sessioni ti aspettano"))
     }
 
     /// For 6 seconds, the name of a hole just finished (in the game's mood), on the colours of its celebration.
@@ -496,33 +576,38 @@ struct StripModel: Equatable {
     /// For 6 seconds, the ore the pickaxe just found: its name only, on its colours (no icons in the Touch Bar).
     static func ore(_ ore: Ore) -> StripModel {
         let ink: NSColor = ore.lightTone ? TB.ink : .white
-        return StripModel(fill: .gradient(ore.tones.light, ore.tones.deep), ink: ink, text: ore.short, label: "Trovato: \(ore.name)")
+        return StripModel(fill: .gradient(ore.tones.light, ore.tones.deep), ink: ink, text: ore.short, label: L("Found: \(ore.name)", "Trovato: \(ore.name)"))
     }
 
     /// Nothing runs, in the mine: the diamonds on the crafting table toward the next block.
     static func diamonds(_ toNext: Int, blocks: Int) -> StripModel {
         StripModel(fill: .outline, ink: TB.white(0.85), glyph: "square.grid.3x3.fill", glyphTint: TB.white(0.45), text: "\(toNext)",
-                   tail: "/\(MineStats.perBlock)", label: "\(toNext == 1 ? "1 diamante" : "\(toNext) diamanti") su 9 verso il \(ordinal(blocks + 1)) blocco")
+                   tail: "/\(MineStats.perBlock)",
+                   label: L("\(toNext == 1 ? "1 diamond" : "\(toNext) diamonds") of 9 toward block \(blocks + 1)",
+                            "\(toNext == 1 ? "1 diamante" : "\(toNext) diamanti") su 9 verso il \(ordinal(blocks + 1)) blocco"))
     }
 
     /// The job longest in the background, on grey.
     static func background(_ elapsed: Double, count: Int) -> StripModel {
         StripModel(fill: .solid(TB.button), ink: TB.white(0.85), glyph: "hourglass", glyphTint: TB.white(0.6),
                    text: clock(elapsed), behind: Array(repeating: TB.card, count: count - 1),
-                   label: count == 1 ? "Un job in background, \(clock(elapsed))" : "\(count) job in background")
+                   label: count == 1 ? L("A job in background, \(clock(elapsed))", "Un job in background, \(clock(elapsed))")
+                       : L("\(count) jobs in the background", "\(count) job in background"))
     }
 
     /// Turns ended in the last 10 minutes, not opened yet.
     static func finished(count: Int) -> StripModel {
         StripModel(fill: .solid(TB.button), ink: .white, glyph: "checkmark", glyphTint: Pace.green.touchBarFill,
-                   text: count == 1 ? "fatto" : "fatti", behind: Array(repeating: TB.card, count: count - 1),
-                   label: count == 1 ? "Una sessione ha finito" : "\(count) sessioni hanno finito")
+                   text: count == 1 ? L("done", "fatto") : L("done", "fatti"), behind: Array(repeating: TB.card, count: count - 1),
+                   label: count == 1 ? L("A session finished", "Una sessione ha finito")
+                       : L("\(count) sessions finished", "\(count) sessioni hanno finito"))
     }
 
     /// Nothing runs: today's round, holes played out of 18.
     static func round(_ holes: Int) -> StripModel {
         StripModel(fill: .outline, ink: TB.white(0.85), glyph: "flag.fill", glyphTint: TB.white(0.45), text: "\(holes)",
-                   tail: "/\(GemStats.roundHoles)", label: "Giro di oggi, buca \(holes) su \(GemStats.roundHoles)")
+                   tail: "/\(GemStats.roundHoles)",
+                   label: L("Today's round, hole \(holes) of \(GemStats.roundHoles)", "Giro di oggi, buca \(holes) su \(GemStats.roundHoles)"))
     }
 }
 
@@ -662,6 +747,7 @@ final class TouchBarPanelView: NSView {
     private let chips = NSStackView()
     private let pager = NSButton(title: "", target: nil, action: nil)
     private let round = NSButton(title: "", target: nil, action: nil)
+    private var close: NSButton?
     private var shown: [String] = []
     private var shownWidth: CGFloat = 0
     private var count = 0
@@ -673,9 +759,9 @@ final class TouchBarPanelView: NSView {
     init(controller: TouchBarController) {
         self.controller = controller
         super.init(frame: NSRect(x: 0, y: 0, width: 1085, height: 30))
-        let close = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: "Chiudi") ?? NSImage(),
-                             target: controller, action: #selector(TouchBarController.closePanel))
+        let close = NSButton(image: Self.closeImage(), target: controller, action: #selector(TouchBarController.closePanel))
         close.bezelColor = TB.button
+        self.close = close
         chips.orientation = .horizontal
         chips.spacing = 6
         chips.alignment = .centerY
@@ -687,6 +773,7 @@ final class TouchBarPanelView: NSView {
         scroll.contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(self, selector: #selector(scrolled),
                                                name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+        NotificationCenter.default.addObserver(self, selector: #selector(languageChanged), name: Loc.changed, object: nil)
         pager.target = self
         pager.action = #selector(pagerTapped)
         pager.bezelColor = TB.button
@@ -712,6 +799,18 @@ final class TouchBarPanelView: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
+
+    private static func closeImage() -> NSImage {
+        NSImage(systemSymbolName: "xmark", accessibilityDescription: L("Close", "Chiudi")) ?? NSImage()
+    }
+
+    /// The language changed while the bar is open: the close button's name (the chips and the round
+    /// are worked out anew at each tick), and the chips built again at once.
+    @objc private func languageChanged(_ note: Notification) {
+        close?.image = Self.closeImage()
+        shown = []
+        if let controller { refresh(now: controller.store.now) }
+    }
 
     @objc private func pagerTapped() {
         controller?.touched()
@@ -765,11 +864,11 @@ final class TouchBarPanelView: NSView {
             defer { rebuilding = false }
             chips.arrangedSubviews.forEach { $0.removeFromSuperview() }
             if count == 0 {
-                let empty = NSTextField(labelWithString: "Nessuna sessione nell'ultima ora")
+                let empty = NSTextField(labelWithString: L("No sessions in the last hour", "Nessuna sessione nell'ultima ora"))
                 empty.font = .systemFont(ofSize: 14)
                 empty.textColor = TB.white(0.5)
                 empty.widthAnchor.constraint(equalToConstant: 300).isActive = true
-                let open = NSButton(title: "Apri Claude", target: controller, action: #selector(TouchBarController.openClaude))
+                let open = NSButton(title: L("Open Claude", "Apri Claude"), target: controller, action: #selector(TouchBarController.openClaude))
                 open.bezelColor = TB.button
                 open.widthAnchor.constraint(equalToConstant: 180).isActive = true
                 chips.addView(empty, in: .leading)

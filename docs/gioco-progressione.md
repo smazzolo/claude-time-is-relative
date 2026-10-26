@@ -154,7 +154,7 @@ Ogni cosa che l'app mostra porta **una riga con il perché e una con cosa fare**
 | sasso, task fermato e ripartito | «Si è fermato e ripartito 3 volte: la stima era per un turno solo.» | «Scrivi tutto all'inizio; il resto mandalo dopo, come prompt nuovo.» |
 | sasso, quick con troppi strumenti | «Era un quick, ha usato 25 strumenti: chiedevi più di quanto sembrava.» | «Una cosa per volta, o di' che è un lavoro medio.» |
 | sasso da disastro | «22 minuti invece di 30 secondi: 44 volte la stima.» | «Spezza il lavoro in passi più piccoli.» |
-| altro sasso | «4 minuti oltre la forchetta. In MarathonBet succede spesso.» | «Lì dai più contesto nel prompt.» |
+| altro sasso | «4 minuti oltre la forchetta. In my-app succede spesso.» | «Lì dai più contesto nel prompt.» |
 | diamante | «Stima centrata: 5:10 contro 5:00. Colpo pulito.» | «Così: una richiesta, tutta all'inizio.» |
 | zaffiro | «Finito prima: Claude si è tenuto largo.» | «Puoi chiedere di più in una volta.» |
 | buca chiusa | «3 giorni di fila al 70% di gemme.» | «Vuol dire che puoi pianificare la giornata con le stime.» |

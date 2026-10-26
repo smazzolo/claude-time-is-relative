@@ -128,20 +128,32 @@ struct ClaudeScore: Equatable {
 
     /// «12 dentro la forchetta (8 centrate), 5 troppo corte, 1 troppo lunga».
     var counts: String {
-        "\(inside) dentro la forchetta (\(hits) \(hits == 1 ? "centrata" : "centrate")), "
-            + "\(short) troppo \(short == 1 ? "corta" : "corte"), \(long) troppo \(long == 1 ? "lunga" : "lunghe")"
+        L("\(inside) inside the range (\(hits) spot on), \(short) too short, \(long) too long",
+          "\(inside) dentro la forchetta (\(hits) \(hits == 1 ? "centrata" : "centrate")), "
+            + "\(short) troppo \(short == 1 ? "corta" : "corte"), \(long) troppo \(long == 1 ? "lunga" : "lunghe")")
     }
 
-    /// For the dashboard and the report, in Italian: «Ultime 18 stime di Claude: 12 dentro ...».
+    /// For the dashboard and the report: «Ultime 18 stime di Claude: 12 dentro ...».
     var line: String {
-        guard !marks.isEmpty else { return "Claude non ha ancora stime con l'offerta dell'hook da contare." }
-        return "Ultime \(last.count) stime di Claude: \(counts); serie \(streak), record \(best) su \(min(marks.count, ClaudeScore.window))."
+        guard !marks.isEmpty else {
+            return L("Claude has no estimates with the hook's offer to count yet.", "Claude non ha ancora stime con l'offerta dell'hook da contare.")
+        }
+        let of = min(marks.count, ClaudeScore.window)
+        return L("Claude's last \(last.count) estimates: \(counts); streak \(streak), record \(best) of \(of).",
+                 "Ultime \(last.count) stime di Claude: \(counts); serie \(streak), record \(best) su \(of).")
     }
 
-    /// Why it is scored this way: the rule that keeps it honest.
-    static let why = "Il punteggio di Claude conta contro la forchetta che l'hook offre per il tipo dichiarato, non quella che Claude scrive; "
-        + "centrata solo entro l'8%; finire prima della forchetta per Claude è un errore (stima troppo lunga). "
-        + "Si misura la stima, mai il lavoro."
+    /// Why it is scored this way: the rule that keeps it honest. Computed: it follows a language switch.
+    static var why: String {
+        L("""
+          Claude's score counts against the range the hook offers for the declared kind, not the one Claude writes; \
+          spot on only within 8%; for Claude, finishing before the range is an error (estimate too long). \
+          It measures the estimate, never the work.
+          """,
+          "Il punteggio di Claude conta contro la forchetta che l'hook offre per il tipo dichiarato, non quella che Claude scrive; "
+            + "centrata solo entro l'8%; finire prima della forchetta per Claude è un errore (stima troppo lunga). "
+            + "Si misura la stima, mai il lavoro.")
+    }
 }
 
 // MARK: - the engine
@@ -185,9 +197,9 @@ struct CampoEngine {
     /// "Fairway, Mazza forte; vinti, ancora da costruire: Mulligan".
     var powersText: String {
         let on = powersOn.filter(\.built).map(\.name), later = powersOn.filter { !$0.built }.map(\.name)
-        guard !powersOn.isEmpty else { return "nessuno" }
-        return (on.isEmpty ? "nessuno in funzione" : on.joined(separator: ", "))
-            + (later.isEmpty ? "" : "; vinti, ancora da costruire: " + later.joined(separator: ", "))
+        guard !powersOn.isEmpty else { return L("none", "nessuno") }
+        return (on.isEmpty ? L("none working yet", "nessuno in funzione") : on.joined(separator: ", "))
+            + (later.isEmpty ? "" : L("; won, still to be built: ", "; vinti, ancora da costruire: ") + later.joined(separator: ", "))
     }
 
     /// The mini golf's courses open now (the lawn always), and the next one with the holes it needs.
@@ -200,31 +212,38 @@ struct CampoEngine {
     func why(_ hole: CampoGame.Hole) -> String {
         let r = hole.rule
         let green = points >= r.green
-            ? (r.green == 0 ? "green da subito" : "green a \(g(r.green)) raggiunto (\(g(points)) punti)")
-            : "green a \(g(r.green)), ne mancano \(g(r.green - points))"
+            ? (r.green == 0 ? L("green from the start", "green da subito")
+                : L("green at \(g(r.green)) reached (\(g(points)) points)", "green a \(g(r.green)) raggiunto (\(g(points)) punti)"))
+            : L("green at \(g(r.green)), \(g(r.green - points)) to go", "green a \(g(r.green)), ne mancano \(g(r.green - points))")
         let trials = zip(r.trials, hole.trials).map { "\($1.name), \(evidence($0, $1))" }
+        let reasons = ([green] + trials).joined(separator: "; ")
         if hole.closed {
-            return "Buca \(r.number) chiusa: " + ([green] + trials).joined(separator: "; ") + ". Potere: \(r.power)."
+            return L("Hole \(r.number) done: \(reasons). Power: \(r.power).", "Buca \(r.number) chiusa: " + reasons + ". Potere: \(r.power).")
         }
         if r.number - 1 == currentIndex {
-            var out = "Buca \(r.number) in corso: " + ([green] + trials).joined(separator: "; ") + "."
+            var out = L("Hole \(r.number) in play: \(reasons).", "Buca \(r.number) in corso: " + reasons + ".")
             if points < r.green, let eta = CampoData.eta(gems, green: r, now: now) { out += " " + eta }
-            if let tip = tip(for: hole) { out += " Cosa fare: " + tip }
+            if let tip = tip(for: hole) { out += L(" What to do: ", " Cosa fare: ") + tip }
             return out
         }
         let done = zip(r.trials, hole.trials).filter { $0.1.done }.map { $0.1.name }
-        return "Buca \(r.number) da giocare: si gioca dopo la \(r.number - 1)."
-            + (done.isEmpty ? "" : " Già fatta, e resta fatta: \(done.joined(separator: ", ")).")
+        let list = done.joined(separator: ", ")
+        return L("Hole \(r.number) to play: it comes after hole \(r.number - 1).", "Buca \(r.number) da giocare: si gioca dopo la \(r.number - 1).")
+            + (done.isEmpty ? "" : L(" Already done, and it stays done: \(list).", " Già fatta, e resta fatta: \(list)."))
     }
 
     /// One trial's evidence: the number that decides it, when and where it happened.
     func evidence(_ trial: CampoTrial, _ t: CampoGame.Trial) -> String {
+        let none = L("no round finished", "nessun giro chiuso")
         switch trial {
         case .firstRound:
             if let first = game.rounds.first {
-                return "fatto: il primo giro da 18 buche si è chiuso \(day(first.day)); \(game.rounds.count) giri in tutto"
+                let n = game.rounds.count
+                return L("done: the first round of 18 holes finished \(day(first.day)); \(n) \(n == 1 ? "round" : "rounds") in all",
+                         "fatto: il primo giro da 18 buche si è chiuso \(day(first.day)); \(n) giri in tutto")
             }
-            return "oggi \(gems.today.count) buche su 18: il giro si chiude alla 18ª stima del giorno"
+            return L("today \(gems.today.count) holes of 18: the round finishes at the day's 18th estimate",
+                     "oggi \(gems.today.count) buche su 18: il giro si chiude alla 18ª stima del giorno")
         case .streak(let n):
             return run(game.holes, n)
         case .kindStreak(let kind, let n):
@@ -232,30 +251,36 @@ struct CampoEngine {
         case .roundChallenge:
             return t.progress
         case .roundMaxBogeys(let n):
-            guard let r = bestRound(CampoGame.bogeys) else { return "nessun giro chiuso" }
+            guard let r = bestRound(CampoGame.bogeys) else { return none }
             let b = CampoGame.bogeys(r.holes)
-            return t.done ? "fatto nel giro \(r.number) \(of(r.day)), con \(b) bogey"
-                : "il giro migliore (giro \(r.number) \(of(r.day))) ne ha \(b): ne servono \(n == 0 ? "zero" : "\(n) o meno") in 18 buche"
+            return t.done ? L("done in round \(r.number) \(of(r.day)), with \(b) \(b == 1 ? "bogey" : "bogeys")",
+                              "fatto nel giro \(r.number) \(of(r.day)), con \(b) bogey")
+                : L("the best round (round \(r.number) \(of(r.day))) has \(b): it takes \(n == 0 ? "zero" : "\(n) or fewer") in 18 holes",
+                    "il giro migliore (giro \(r.number) \(of(r.day))) ne ha \(b): ne servono \(n == 0 ? "zero" : "\(n) o meno") in 18 buche")
         case .roundNoQuickBogey:
-            guard let r = bestRound(CampoEngine.quickBogeys) else { return "nessun giro chiuso" }
-            let b = CampoEngine.quickBogeys(r.holes)
-            return t.done ? "fatto nel giro \(r.number) \(of(r.day))"
-                : "il giro migliore (giro \(r.number) \(of(r.day))) ha \(GameMood.current.bads(b)) sui quick"
+            guard let r = bestRound(CampoEngine.quickBogeys) else { return none }
+            let b = GameMood.current.bads(CampoEngine.quickBogeys(r.holes))
+            return t.done ? L("done in round \(r.number) \(of(r.day))", "fatto nel giro \(r.number) \(of(r.day))")
+                : L("the best round (round \(r.number) \(of(r.day))) has \(b) on quick tasks",
+                    "il giro migliore (giro \(r.number) \(of(r.day))) ha \(b) sui quick")
         case .roundNoDisaster:
-            guard let r = bestRound(CampoGame.disasters) else { return "nessun giro chiuso" }
+            guard let r = bestRound(CampoGame.disasters) else { return none }
             let d = CampoGame.disasters(r.holes)
             let worst = r.holes.filter(\.isDisaster).max { $0.real / $0.estimate < $1.real / $1.estimate }
-            return t.done ? "fatto nel giro \(r.number) \(of(r.day))"
-                : "il giro migliore (giro \(r.number) \(of(r.day))) ne ha \(d)" + (worst.map { ": \(disaster($0))" } ?? "")
+            return t.done ? L("done in round \(r.number) \(of(r.day))", "fatto nel giro \(r.number) \(of(r.day))")
+                : L("the best round (round \(r.number) \(of(r.day))) has \(d)", "il giro migliore (giro \(r.number) \(of(r.day))) ne ha \(d)")
+                    + (worst.map { ": \(disaster($0))" } ?? "")
         case .roundToPar(let n):
-            guard let r = bestRound(CampoEngine.toPar) else { return "nessun giro chiuso" }
+            guard let r = bestRound(CampoEngine.toPar) else { return none }
             let p = CampoData.signed(CampoEngine.toPar(r.holes), par: true)
-            return t.done ? "fatto nel giro \(r.number) \(of(r.day)), a \(p)"
-                : "il giro migliore (giro \(r.number) \(of(r.day))) è a \(p), serve \(CampoData.signed(n)) o meglio"
+            return t.done ? L("done in round \(r.number) \(of(r.day)), at \(p)", "fatto nel giro \(r.number) \(of(r.day)), a \(p)")
+                : L("the best round (round \(r.number) \(of(r.day))) is at \(p), it takes \(CampoData.signed(n)) or better",
+                    "il giro migliore (giro \(r.number) \(of(r.day))) è a \(p), serve \(CampoData.signed(n)) o meglio")
         case .cleanRoundsInARow, .daysAtGoalInMonth:
             return t.progress
         case .daysAtGoal:
-            return t.progress + " (contano i giorni con almeno \(CampoCourse.workdayHoles) buche)"
+            return t.progress + L(" (only days with at least \(CampoCourse.workdayHoles) holes count)",
+                                  " (contano i giorni con almeno \(CampoCourse.workdayHoles) buche)")
         }
     }
 
@@ -266,15 +291,19 @@ struct CampoEngine {
             len = h.gem.isGem ? len + 1 : 0
             if len > best { best = len; bestEnd = i }
         }
-        guard best > 0 else { let m = GameMood.current
-        return kind.map { "ancora nessuna \(m.good) sui \($0)" } ?? "ancora nessuna \(m.good)" }
+        guard best > 0 else {
+            let good = GameMood.current.good
+            return kind.map { L("no \(good) on \($0) tasks yet", "ancora nessuna \(good) sui \($0)") } ?? L("no \(good) yet", "ancora nessuna \(good)")
+        }
         let streak = holes[(bestEnd - best + 1)...bestEnd]
         let clean = streak.filter(\.isClean).count
         let when = day(streak[streak.endIndex - 1].end)
         if best >= n {
-            return "fatto: record di \(best) di fila, finito \(when); \(clean) su \(best) erano colpi puliti"
+            return L("done: a record of \(best) in a row, ended \(when); \(clean) of \(best) were clean shots",
+                     "fatto: record di \(best) di fila, finito \(when); \(clean) su \(best) erano colpi puliti")
         }
-        return "il record è \(best), finito \(when): ne mancano \(n - best) per arrivare a \(n)"
+        return L("the record is \(best), ended \(when): \(n - best) more to reach \(n)",
+                 "il record è \(best), finito \(when): ne mancano \(n - best) per arrivare a \(n)")
     }
 
     /// What to do for the trials still open: a sentence from the numbers, never generic.
@@ -282,8 +311,11 @@ struct CampoEngine {
         let open = zip(hole.rule.trials, hole.trials).filter { !$0.1.done }.map { $0.0 }
         guard !open.isEmpty else { return nil }
         let p = pebbles
+        let mood = GameMood.current
         func cleanLine(_ p: (clean: Double, other: Double, cleanShare: Double)) -> String {
-            "i colpi puliti (un turno solo, rimasti del loro tipo) finiscono in \(GameMood.current.bad) nel \(CampoData.percent(p.clean))% dei casi, gli altri nel \(CampoData.percent(p.other))%: una richiesta, scritta tutta all'inizio."
+            let clean = CampoData.percent(p.clean), other = CampoData.percent(p.other)
+            return L("clean shots (a single turn, staying their kind) end as a \(mood.bad) \(clean)% of the time, the others \(other)%: one request, all written up front.",
+                     "i colpi puliti (un turno solo, rimasti del loro tipo) finiscono in \(mood.bad) nel \(clean)% dei casi, gli altri nel \(other)%: una richiesta, scritta tutta all'inizio.")
         }
         for trial in open {
             switch trial {
@@ -292,13 +324,18 @@ struct CampoEngine {
                 let many = quick.filter { $0.tools > 3 }
                 if many.count >= 3 {
                     let share = CampoData.percent(Double(CampoGame.bogeys(many)) / Double(many.count))
-                    return "i quick con più di 3 strumenti finiscono in \(GameMood.current.bad) nel \(share)% dei casi: se servono più di 3 strumenti, è un medium."
+                    return L("quick tasks with more than 3 tools end as a \(mood.bad) \(share)% of the time: if it takes more than 3 tools, it's a medium.",
+                             "i quick con più di 3 strumenti finiscono in \(mood.bad) nel \(share)% dei casi: se servono più di 3 strumenti, è un medium.")
                 }
             case .daysAtGoal, .daysAtGoalInMonth:
-                if let p, p.other > p.clean { return "un giorno al 70% vuol dire 7 \(GameMood.current.goods) su 10; " + cleanLine(p) }
-                return "un giorno al 70% vuol dire 7 \(GameMood.current.goods) su 10, con almeno \(CampoCourse.workdayHoles) buche."
+                if let p, p.other > p.clean {
+                    return L("a day at 70% means 7 \(mood.goods) out of 10; ", "un giorno al 70% vuol dire 7 \(mood.goods) su 10; ") + cleanLine(p)
+                }
+                return L("a day at 70% means 7 \(mood.goods) out of 10, with at least \(CampoCourse.workdayHoles) holes.",
+                         "un giorno al 70% vuol dire 7 \(mood.goods) su 10, con almeno \(CampoCourse.workdayHoles) buche.")
             case .roundNoDisaster, .cleanRoundsInARow:
-                return "un disastro è un task oltre 5 volte la stima: spezza i lavori grossi in passi più piccoli."
+                return L("a disaster is a task past 5 times the estimate: break big jobs into smaller steps.",
+                         "un disastro è un task oltre 5 volte la stima: spezza i lavori grossi in passi più piccoli.")
             default:
                 if let p, p.other - p.clean >= 0.15 { return cleanLine(p) }
             }
@@ -309,15 +346,20 @@ struct CampoEngine {
     /// A power: on and which hole lit it, or which hole gives it.
     func why(_ power: CampoPower) -> String {
         let r = power.rule
-        return isOn(power) ? "\(r.power): acceso dalla buca \(r.number) chiusa\(power.built ? "" : ", ancora da costruire nell'app"). \(r.powerText)"
-            : "\(r.power): si accende chiudendo la buca \(r.number) · \(r.title). \(r.powerText)"
+        return isOn(power)
+            ? L("\(r.power): lit by finishing hole \(r.number)\(power.built ? "" : ", still to be built in the app"). \(r.powerText)",
+                "\(r.power): acceso dalla buca \(r.number) chiusa\(power.built ? "" : ", ancora da costruire nell'app"). \(r.powerText)")
+            : L("\(r.power): lights up when you finish hole \(r.number) · \(r.title). \(r.powerText)",
+                "\(r.power): si accende chiudendo la buca \(r.number) · \(r.title). \(r.powerText)")
     }
 
     /// A course of the mini golf: open, or how many holes played it still needs.
     func why(_ field: CampoMinigolf) -> String {
-        if field.need == 0 { return "\(field.name): aperto da subito." }
-        return played >= field.need ? "\(field.name): aperto, \(g(played)) buche fatte su \(g(field.need))."
-            : "\(field.name): \(g(played)) buche fatte su \(g(field.need)), ne mancano \(g(field.need - played)). Ogni task con la stima è una buca fatta, anche un bogey."
+        if field.need == 0 { return L("\(field.name): open from the start.", "\(field.name): aperto da subito.") }
+        return played >= field.need
+            ? L("\(field.name): open, \(g(played)) of \(g(field.need)) holes played.", "\(field.name): aperto, \(g(played)) buche fatte su \(g(field.need)).")
+            : L("\(field.name): \(g(played)) of \(g(field.need)) holes played, \(g(field.need - played)) to go. Every task with an estimate is a hole played, even a bogey.",
+                "\(field.name): \(g(played)) buche fatte su \(g(field.need)), ne mancano \(g(field.need - played)). Ogni task con la stima è una buca fatta, anche un bogey.")
     }
 
     // MARK: helpers
@@ -333,36 +375,48 @@ struct CampoEngine {
     }
 
     private func disaster(_ h: CampoHole) -> String {
-        "\(clock(h.real)) invece di \(clock(h.estimate)), \(CampoData.grouped(safeInt((h.real / h.estimate).rounded()))) volte la stima"
+        let times = CampoData.grouped(safeInt((h.real / h.estimate).rounded()))
+        return L("\(clock(h.real)) instead of \(clock(h.estimate)), \(times) times the estimate",
+                 "\(clock(h.real)) invece di \(clock(h.estimate)), \(times) volte la stima")
     }
 
     private func clock(_ seconds: Double) -> String {
         seconds < 90 ? "\(safeInt(seconds.rounded())) s" : "\(safeInt((seconds / 60).rounded())) min"
     }
 
-    /// "oggi" or "il 23/10"; of(): "di oggi" or "del 23/10".
-    private func day(_ d: CampoGame.Day) -> String { d.ordinal == game.today ? "oggi" : "il \(d.day)/\(d.month)" }
-    private func of(_ d: CampoGame.Day) -> String { d.ordinal == game.today ? "di oggi" : "del \(d.day)/\(d.month)" }
+    /// "oggi" or "il 23/10"; of(): "di oggi" or "del 23/10". In English "today" or "on 23/10" for both.
+    private func day(_ d: CampoGame.Day) -> String { on(d.ordinal, d.day, d.month) }
+    private func of(_ d: CampoGame.Day) -> String {
+        let dm = CampoData.dayMonth(d.day, d.month)
+        return d.ordinal == game.today ? L("today", "di oggi") : L("on \(dm)", "del \(dm)")
+    }
 
     private func day(_ ts: Double) -> String {
         let c = Calendar.current.dateComponents([.year, .month, .day], from: Date(timeIntervalSince1970: ts))
-        let ordinal = CampoGame.ordinal(c.year ?? 1970, c.month ?? 1, c.day ?? 1)
-        return ordinal == game.today ? "oggi" : "il \(c.day ?? 1)/\(c.month ?? 1)"
+        return on(CampoGame.ordinal(c.year ?? 1970, c.month ?? 1, c.day ?? 1), c.day ?? 1, c.month ?? 1)
+    }
+
+    private func on(_ ordinal: Int, _ day: Int, _ month: Int) -> String {
+        let dm = CampoData.dayMonth(day, month)
+        return ordinal == game.today ? L("today", "oggi") : L("on \(dm)", "il \(dm)")
     }
 
     private func g(_ n: Int) -> String { CampoData.grouped(n) }
 
     // MARK: the report
 
-    /// `TaskETA --course-report`: where Nick is, in Italian, with every reason.
+    /// `TaskETA --course-report`: where Nick is, with every reason.
     var report: String {
-        let it = Locale(identifier: "it_IT")
-        var out = ["Il campo, \(now.formatted(.dateTime.day().month(.twoDigits).hour().minute().locale(it)))"]
+        let mood = GameMood.current
+        var out = [L("The Course, \(now.formatted(.dateTime.day().month(.twoDigits).hour().minute().locale(Loc.locale)))",
+                     "Il campo, \(now.formatted(.dateTime.day().month(.twoDigits).hour().minute().locale(Loc.locale)))")]
         let gemShare = played == 0 ? 0 : CampoData.percent(Double(game.holes.filter(\.gem.isGem).count) / Double(played))
-        out.append("- \(g(points)) punti, \(g(played)) buche fatte, \(gemShare)% di \(GameMood.current.goods), serie \(gems.streak) (record \(gems.bestStreak))")
+        out.append(L("- \(g(points)) points, \(g(played)) holes played, \(gemShare)% \(mood.goods), streak \(gems.streak) (record \(gems.bestStreak))",
+                     "- \(g(points)) punti, \(g(played)) buche fatte, \(gemShare)% di \(mood.goods), serie \(gems.streak) (record \(gems.bestStreak))"))
         let closedList = closed.map { String($0.rule.number) }.joined(separator: ", ")
-        out.append("- Titolo: " + (title ?? "nessuno") + "; buche chiuse: " + closedList.ifEmpty("nessuna"))
-        out.append("- Poteri: " + powersText)
+        out.append(L("- Title: ", "- Titolo: ") + (title ?? L("none", "nessuno")) + L("; holes done: ", "; buche chiuse: ")
+                   + closedList.ifEmpty(L("none", "nessuna")))
+        out.append(L("- Powers: ", "- Poteri: ") + powersText)
         for hole in course {
             out.append("- " + why(hole))
             if hole.rule.number - 1 == currentIndex {
@@ -371,12 +425,14 @@ struct CampoEngine {
                 }
             }
         }
-        if let next = current.flatMap({ CampoPower(rawValue: $0.rule.number) }) { out.append("- Prossimo potere: " + why(next)) }
-        out.append("- Minigolf: " + CampoMinigolf.allCases.map { why($0) }.joined(separator: " "))
+        if let next = current.flatMap({ CampoPower(rawValue: $0.rule.number) }) { out.append(L("- Next power: ", "- Prossimo potere: ") + why(next)) }
+        out.append(L("- Mini golf: ", "- Minigolf: ") + CampoMinigolf.allCases.map { why($0) }.joined(separator: " "))
         if let p = pebbles {
-            out.append("- Colpi puliti: \(CampoData.percent(p.cleanShare))% delle buche; in \(GameMood.current.bad) \(CampoData.percent(p.clean))% contro \(CampoData.percent(p.other))% delle altre")
+            let share = CampoData.percent(p.cleanShare), clean = CampoData.percent(p.clean), other = CampoData.percent(p.other)
+            out.append(L("- Clean shots: \(share)% of the holes; \(clean)% end as a \(mood.bad), against \(other)% of the others",
+                         "- Colpi puliti: \(share)% delle buche; in \(mood.bad) \(clean)% contro \(other)% delle altre"))
         }
-        out.append("- Claude gioca: \(claude.line)")
+        out.append(L("- Claude plays: ", "- Claude gioca: ") + claude.line)
         out.append("  \(ClaudeScore.why)")
         return out.joined(separator: "\n")
     }
@@ -399,7 +455,7 @@ final class CampoNow {
 
     func engine(_ index: URL = CampoNow.indexURL) -> CampoEngine {
         let offers = index.deletingLastPathComponent().appendingPathComponent("suggestions.jsonl")
-        let k = "\(GameMood.current.rawValue)|\(fileStamp(index.path))|\(fileStamp(offers.path))|\(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970)"
+        let k = "\(Loc.lang.rawValue)|\(GameMood.current.rawValue)|\(fileStamp(index.path))|\(fileStamp(offers.path))|\(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970)"
         if let cached, k == key { return cached }
         let engine = CampoEngine(PastTask.load(from: index), offers: HookOffer.load(offers))
         key = k
@@ -422,7 +478,7 @@ struct CampoGameCard: View {
         let _ = moodRaw
         let s = CampoStyle(scheme)
         VStack(alignment: .leading, spacing: 8) {
-            Text("IL CAMPO").campoEyebrow(s)
+            Text(L("THE COURSE", "IL CAMPO")).campoEyebrow(s)
             content(CampoNow.shared.engine(), s)
         }
     }
@@ -431,42 +487,48 @@ struct CampoGameCard: View {
     private func content(_ e: CampoEngine, _ s: CampoStyle) -> some View {
         let c = e.claude
         HStack(alignment: .top, spacing: 10) {
-            CampoFigure(label: "Buca in corso",
-                        value: e.current.map { "\($0.rule.number) · \($0.rule.title)" } ?? "campo finito",
-                        why: (e.title.map { "Titolo \($0), buche chiuse \(e.closed.count) di 9. " } ?? "Nessuna buca chiusa. ")
-                            + "Poteri: \(e.powersText).")
-            CampoFigure(label: "Minigolf",
-                        value: e.nextField.map { "\(CampoData.grouped(e.played)) di \(CampoData.grouped($0.need))" } ?? "tutti aperti",
-                        why: (e.nextField.map { "buche fatte verso il \($0.name); " } ?? "")
-                            + "si gioca su: \(e.fields.map(\.name).joined(separator: ", "))"
-                            + (e.isOn(.strongClub) ? ", con la mazza forte (buca 4)." : "."))
-            CampoFigure(label: "Anche Claude gioca",
-                        value: c.marks.isEmpty ? "–" : "\(c.inside) su \(c.last.count)",
-                        why: c.marks.isEmpty ? "ancora nessuna stima da contare"
-                            : "stime nelle ultime \(c.last.count): \(c.counts), contro la forchetta dell'hook; serie \(c.streak), record \(c.best)",
+            CampoFigure(label: L("Hole in play", "Buca in corso"),
+                        value: e.current.map { "\($0.rule.number) · \($0.rule.title)" } ?? L("course finished", "campo finito"),
+                        why: (e.title.map { L("Title \($0), \(e.closed.count) of 9 holes done. ", "Titolo \($0), buche chiuse \(e.closed.count) di 9. ") }
+                                ?? L("No holes done yet. ", "Nessuna buca chiusa. "))
+                            + L("Powers: \(e.powersText).", "Poteri: \(e.powersText)."))
+            CampoFigure(label: L("Mini golf", "Minigolf"),
+                        value: e.nextField.map { L("\(CampoData.grouped(e.played)) of \(CampoData.grouped($0.need))",
+                                                   "\(CampoData.grouped(e.played)) di \(CampoData.grouped($0.need))") } ?? L("all open", "tutti aperti"),
+                        why: (e.nextField.map { L("holes played toward the \($0.name); ", "buche fatte verso il \($0.name); ") } ?? "")
+                            + L("you play on: \(e.fields.map(\.name).joined(separator: ", "))", "si gioca su: \(e.fields.map(\.name).joined(separator: ", "))")
+                            + (e.isOn(.strongClub) ? L(", with the power club (hole 4).", ", con la mazza forte (buca 4).") : "."))
+            CampoFigure(label: L("Claude plays too", "Anche Claude gioca"),
+                        value: c.marks.isEmpty ? "–" : L("\(c.inside) of \(c.last.count)", "\(c.inside) su \(c.last.count)"),
+                        why: c.marks.isEmpty ? L("no estimates to count yet", "ancora nessuna stima da contare")
+                            : L("last \(c.last.count) estimates: \(c.counts), against the hook's range; streak \(c.streak), record \(c.best)",
+                                "stime nelle ultime \(c.last.count): \(c.counts), contro la forchetta dell'hook; serie \(c.streak), record \(c.best)"),
                         accent: !c.marks.isEmpty && Double(c.inside) >= 0.7 * Double(c.last.count) ? s.done : nil)
         }
         .fixedSize(horizontal: false, vertical: true)
         if let hole = e.current {
             VStack(alignment: .leading, spacing: 5) {
-                Text("Buca \(hole.rule.number) · \(hole.rule.title), \(hole.rule.zone)").font(CampoFont.display(15)).foregroundStyle(s.ink)
+                Text(L("Hole \(hole.rule.number) · \(hole.rule.title), \(hole.rule.zone)", "Buca \(hole.rule.number) · \(hole.rule.title), \(hole.rule.zone)"))
+                    .font(CampoFont.display(15)).foregroundStyle(s.ink)
                 if hole.rule.green > e.points {
-                    Text("Green a \(CampoData.grouped(hole.rule.green)) punti: ne mancano \(CampoData.grouped(hole.rule.green - e.points)).")
+                    Text(L("Green at \(CampoData.grouped(hole.rule.green)) points: \(CampoData.grouped(hole.rule.green - e.points)) to go.",
+                           "Green a \(CampoData.grouped(hole.rule.green)) punti: ne mancano \(CampoData.grouped(hole.rule.green - e.points))."))
                         .font(CampoFont.text(11.5)).foregroundStyle(s.ink)
                 }
                 ForEach(Array(zip(hole.rule.trials, hole.trials).enumerated()), id: \.offset) { _, pair in
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(pair.1.done ? "fatta" : "da fare").font(CampoFont.display(11, .semibold))
+                        Text(pair.1.done ? L("done", "fatta") : L("to do", "da fare")).font(CampoFont.display(11, .semibold))
                             .foregroundStyle(pair.1.done ? s.done : s.muted).frame(width: 46, alignment: .leading)
-                        Text("\(pair.1.name): \(e.evidence(pair.0, pair.1))")
+                        Text(verbatim: "\(pair.1.name): \(e.evidence(pair.0, pair.1))")
                             .font(CampoFont.text(11.5)).foregroundStyle(s.ink).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 if let tip = e.tip(for: hole) {
-                    Text("Cosa fare: " + tip).font(CampoFont.text(11)).foregroundStyle(s.muted).fixedSize(horizontal: false, vertical: true)
+                    Text(L("What to do: ", "Cosa fare: ") + tip).font(CampoFont.text(11)).foregroundStyle(s.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 if let next = CampoPower(rawValue: hole.rule.number) {
-                    Text("Chiusa la buca si accende \(next.name). \(next.rule.powerText)")
+                    Text(L("Finish the hole and \(next.name) lights up. \(next.rule.powerText)",
+                           "Chiusa la buca si accende \(next.name). \(next.rule.powerText)"))
                         .font(CampoFont.text(11)).foregroundStyle(s.muted).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -486,8 +548,14 @@ enum CampoEngineTest {
         func check(_ ok: Bool, _ what: String) { if !ok { out.append(what) } }
 
         // The powers line up with the holes of Campo.swift.
-        check(CampoPower.allCases.count == CampoCourse.rules.count && CampoPower.strongClub.name == "Mazza forte"
-              && CampoPower.doubleHole.name == "Buca doppia" && CampoPower.greenJacket.name == "Giacca verde", "campo powers")
+        Loc.testing(.it) {
+            check(CampoPower.allCases.count == CampoCourse.rules.count && CampoPower.strongClub.name == "Mazza forte"
+                  && CampoPower.doubleHole.name == "Buca doppia" && CampoPower.greenJacket.name == "Giacca verde", "campo powers")
+        }
+        Loc.testing(.en) {
+            check(CampoPower.strongClub.name == "Power club" && CampoCourse.rules[0].title == "Beginner"
+                  && CampoCourse.rules[0].zone == "The Gardens Lawn", "campo powers (en)")
+        }
 
         // A morning of 18 holes, each estimate 300 s: 12 gems in a row, then pebbles.
         let cal = Calendar.current
@@ -499,23 +567,35 @@ enum CampoEngineTest {
                      interrupted: interrupted, segments: segments, tools: tools)
         }
         let round = (0..<18).map { i in task(i, real: i < 12 ? 300 : 2000, tools: i < 12 ? 2 : 9) }
-        let e = CampoEngine(round, now: Date(timeIntervalSince1970: morning + 86400))
+        // The engine keeps its trials' words: made in the language of the checks.
+        let e = Loc.testing(.it) { CampoEngine(round, now: Date(timeIntervalSince1970: morning + 86400)) }
         check(e.played == 18 && e.closed.map(\.rule.number) == [1, 2] && e.currentIndex == 2 && e.title == "Caddie",
               "campo engine holes: \(e.closed.map(\.rule.number))")
-        check(e.powersOn == [.fairway, .caddie] && !e.isOn(.strongClub)
-              && e.powersText == "Fairway; vinti, ancora da costruire: Il consiglio del caddie", "campo engine powers: \(e.powersText)")
         check(e.fields == [.prato] && e.nextField == .ghiaccio, "campo engine fields")
-        let one = e.why(e.course[0]), two = e.why(e.course[1]), three = e.why(e.course[2])
-        check(one.hasPrefix("Buca 1 chiusa:") && one.contains("20/10") && one.hasSuffix("Potere: Fairway."), "why hole 1: \(one)")
-        check(two.contains("record di 12 di fila") && two.contains("12 su 12 erano colpi puliti"), "why hole 2: \(two)")
-        check(three.hasPrefix("Buca 3 in corso:") && three.contains("ne mancano"), "why hole 3: \(three)")
-        // The evidence speaks of the same round as Campo.swift's progress.
-        let four = e.course[3]
-        if case .roundMaxBogeys = four.rule.trials[1] {
-            let ev = e.evidence(four.rule.trials[1], four.trials[1])
-            check(ev.contains("ne ha 6") && four.trials[1].progress == "il migliore ne ha 6", "why bogeys: \(ev) / \(four.trials[1].progress)")
-        } else {
-            out.append("hole 4's second trial moved")
+        Loc.testing(.it) {
+            check(e.powersOn == [.fairway, .caddie] && !e.isOn(.strongClub)
+                  && e.powersText == "Fairway; vinti, ancora da costruire: Il consiglio del caddie", "campo engine powers: \(e.powersText)")
+            let one = e.why(e.course[0]), two = e.why(e.course[1]), three = e.why(e.course[2])
+            check(one.hasPrefix("Buca 1 chiusa:") && one.contains("20/10") && one.hasSuffix("Potere: Fairway."), "why hole 1: \(one)")
+            check(two.contains("record di 12 di fila") && two.contains("12 su 12 erano colpi puliti"), "why hole 2: \(two)")
+            check(three.hasPrefix("Buca 3 in corso:") && three.contains("ne mancano"), "why hole 3: \(three)")
+            // The evidence speaks of the same round as Campo.swift's progress.
+            let four = e.course[3]
+            if case .roundMaxBogeys = four.rule.trials[1] {
+                let ev = e.evidence(four.rule.trials[1], four.trials[1])
+                check(ev.contains("ne ha 6") && four.trials[1].progress == "il migliore ne ha 6", "why bogeys: \(ev) / \(four.trials[1].progress)")
+            } else {
+                out.append("hole 4's second trial moved")
+            }
+        }
+        Loc.testing(.en) {
+            let en = CampoEngine(round, now: Date(timeIntervalSince1970: morning + 86400))
+            check(en.powersText == "Fairway; won, still to be built: The caddie's tip", "campo engine powers (en): \(en.powersText)")
+            let two = en.why(en.course[1]), three = en.why(en.course[2])
+            check(two.hasPrefix("Hole 2 done:") && two.contains("a record of 12 in a row") && two.contains("12 of 12 were clean shots"),
+                  "why hole 2 (en): \(two)")
+            check(three.hasPrefix("Hole 3 in play:") && three.contains("to go"), "why hole 3 (en): \(three)")
+            check(en.course[3].trials[1].progress == "the best one has 6", "why bogeys (en): \(en.course[3].trials[1].progress)")
         }
         // Clean shots against the rest: 0 of 12 pebbles against 6 of 6.
         check(e.pebbles.map { $0.clean == 0 && $0.other == 1 } ?? false, "campo clean shots")
