@@ -29,7 +29,7 @@ La versione di task-eta usata da Starcks: branch `starcks`, partita dal commit `
 - **Pannello corto** (v2): un clic sull'intestazione lo riduce a "▶ in corso  ✓ fatti", senza tempi, più la manina se un task ti aspetta. Lampeggia di verde quando un task finisce e di arancio quando Claude ti aspetta. Un altro clic lo riapre.
 - Il clic sul titolo di una riga apre la chat nell'app Claude (`claude://code/continue?session=local_…`).
 - "fatto" toglie dalla lista una sessione finita, con un suono.
-- La tendina si apre anche lasciando il puntatore sul simbolo nella barra dei menu, si richiude quando ti allontani e scorre.
+- La tendina si apre anche lasciando il puntatore sul simbolo nella barra dei menu e scorre. Comunque si sia aperta, anche con un clic, si richiude un secondo dopo che il puntatore se ne va; non mentre tieni premuto il tasto o è aperto un suo menu. Lascia il posto alla dashboard e alle impostazioni.
 
 ## Barra dei menu
 
@@ -65,7 +65,7 @@ Durano 3,5 secondi nella riga. Con "Riduci movimento" resta solo il timbro.
   - lo storico, con la ricerca e il link alla chat;
   - "Il gioco": le gemme delle stime (v2.5) e, accanto, il minigolf (v2.3). Il minigolf, prima dello sblocco c'è solo un indizio, con i clic fatti su 101. Dopo, ci sono partite, buche, serie, record di sponde, punti, tiri per buca, quasi-buche, buca più veloce, la sfida di oggi, le buche per par, le 5 migliori partite e i traguardi.
 - Il periodo si sceglie: 7 giorni, 30 giorni o tutto.
-- Si apre con il doppio clic sull'intestazione del pannello o della tendina, dalla rotellina e dal menu TaskETA (⌘D).
+- Si apre con il doppio clic sul simbolo nella barra dei menu o sull'intestazione del pannello o della tendina (un doppio clic vero, anche nella tendina aperta passando sopra, dove prima ne servivano tre), dalla rotellina e dal menu TaskETA (⌘D).
 - Legge l'indice solo quando la apri e lo libera quando la chiudi.
 
 **A widget** (v2.7)

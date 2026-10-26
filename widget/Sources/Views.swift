@@ -540,7 +540,9 @@ struct TaskList: View {
                 Spacer()
             }
             .contentShape(Rectangle())
-            .onTapGesture(count: 2) { DashboardController.shared.show() }
+            // Not count: 2: in a list opened by hovering the first click only wakes the app up, and
+            // SwiftUI waited for a third. The system's click count knows the double click.
+            .onTapGesture { if (NSApp.currentEvent?.clickCount ?? 1) >= 2 { DashboardController.shared.show() } }
             .help("Doppio clic per la dashboard")
             if store.waitingCount > 0 {
                 Text("\(store.waitingCount) ti aspett\(store.waitingCount == 1 ? "a" : "ano")")

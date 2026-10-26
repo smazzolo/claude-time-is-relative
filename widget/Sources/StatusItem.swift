@@ -38,9 +38,17 @@ final class StatusController: NSObject, NSPopoverDelegate {
                                                   options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
                                                   owner: self, userInfo: nil))
         }
-        // A click inside a list opened by hovering keeps it open, like one opened by a click.
+        // After a click inside a list opened by hovering, a click on the item closes it, as when
+        // opened by a click.
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil,
                                                queue: .main) { [weak self] _ in self?.openedByHover = false }
+        // The dashboard or the settings in front: the list gives way.
+        NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil,
+                                               queue: .main) { [weak self] note in
+            guard let self, self.popover.isShown, let window = note.object as? NSWindow,
+                  window.styleMask.contains(.titled) else { return }
+            self.popover.performClose(nil)
+        }
         subscription = store.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async { self?.refresh() }
         }
@@ -68,6 +76,12 @@ final class StatusController: NSObject, NSPopoverDelegate {
 
     @objc private func toggle(_ sender: NSStatusBarButton) {
         hoverTimer?.invalidate()
+        // A double click on the item opens the dashboard (the first click already toggled the list).
+        if NSApp.currentEvent?.clickCount == 2 {
+            if popover.isShown { popover.performClose(sender) }
+            DashboardController.shared.show()
+            return
+        }
         if popover.isShown && openedByHover {
             openedByHover = false // a click on the item keeps the list open
             NSApp.activate(ignoringOtherApps: true)
@@ -84,6 +98,17 @@ final class StatusController: NSObject, NSPopoverDelegate {
         host.rootView = MenuView(store: store, prefs: prefs)
         host.view.layoutSubtreeIfNeeded()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        watchPointer()
+    }
+
+    /// However it opened, the list closes once the pointer has been away from it and the item for
+    /// about a second (Nick: «si chiude se non ho la freccia sopra»); hovering the item opens it again.
+    private func watchPointer() {
+        awayTicks = 0
+        leaveTimer?.invalidate()
+        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in self?.checkPointer() }
+        RunLoop.main.add(timer, forMode: .common)
+        leaveTimer = timer
     }
 
     func popoverDidClose(_ notification: Notification) {
@@ -109,20 +134,20 @@ final class StatusController: NSObject, NSPopoverDelegate {
     private func openByHover() {
         guard let button = item.button, !popover.isShown else { return }
         openedByHover = true
-        awayTicks = 0
         showList(from: button)
-        leaveTimer?.invalidate()
-        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in self?.checkPointer() }
-        RunLoop.main.add(timer, forMode: .common)
-        leaveTimer = timer
     }
 
-    /// A list opened by hovering closes once the pointer has been away from it and the item for
-    /// about a second.
+    /// The list closes once the pointer has been away from it and the item for about a second; not
+    /// while one of its menus is open (the ⋯ of the golf strip, a picker), whose items lie outside
+    /// it, nor while a button is held (a golf shot dragged past the edge).
     private func checkPointer() {
-        guard popover.isShown, openedByHover else {
+        guard popover.isShown else {
             leaveTimer?.invalidate()
             leaveTimer = nil
+            return
+        }
+        if RunLoop.main.currentMode == .eventTracking || NSEvent.pressedMouseButtons != 0 {
+            awayTicks = 0
             return
         }
         let p = NSEvent.mouseLocation
