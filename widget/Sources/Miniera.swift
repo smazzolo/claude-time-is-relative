@@ -765,6 +765,8 @@ struct MinieraCard: View {
     @State private var pinned: MineDetail? = MineDetail.debugOpen
     /// «Feedback al Father» clicked: where the picture went, or nil when it could not be drawn.
     @State private var sent: MineShare.Sent??
+    /// Then the picture: pasted into the chat, or left to the user's ⌘V.
+    @State private var paste: MineShare.Paste?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -1051,7 +1053,10 @@ struct MinieraCard: View {
 
     /// The week as a picture and a recap to the father of task-eta, on Telegram from the user's account.
     private var feedbackButton: some View {
-        Button { sent = .some(MineShare.send(stats)) } label: {
+        Button {
+            paste = nil
+            sent = .some(MineShare.send(stats) { paste = $0 })
+        } label: {
             MC.text(L("Feedback to the Father", "Feedback al Father"), 15).mcLabel()
                 .padding(.horizontal, 12).padding(.vertical, 6)
                 .background(Color(red: 0.24, green: 0.55, blue: 0.27))
@@ -1060,21 +1065,17 @@ struct MinieraCard: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(L("Sends Matteoikari.eth (@\(MineShare.telegram)), the father of task-eta, a picture of your week in the mine and a short recap, on Telegram from your account. He can post the picture on X.",
-                "Manda a Matteoikari.eth (@\(MineShare.telegram)), il father di task-eta, l'immagine della tua settimana in miniera e un recap breve, su Telegram dal tuo account. Lui può postare l'immagine su X."))
+        .help(L("Sends Matteoikari.eth (@\(MineShare.telegram)), the father of task-eta, a picture of your week in the mine, on Telegram from your account. He can post it on X.",
+                "Manda a Matteoikari.eth (@\(MineShare.telegram)), il father di task-eta, l'immagine della tua settimana in miniera, su Telegram dal tuo account. Lui può postarla su X."))
         .accessibilityLabel(L("Feedback to the Father on Telegram", "Feedback al Father su Telegram"))
     }
 
-    /// After the click: what is left to do (paste and send), the picture in Downloads for X.
+    /// After the click: what is left to do (Return, or paste and Return), the picture in Downloads for X.
     @ViewBuilder
     private func feedbackLine(_ result: MineShare.Sent?) -> some View {
         if let s = result {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                MC.rich(s.app
-                        ? L("Telegram is open on his chat with the message written: **paste the picture (⌘V) and press Return**.",
-                            "Telegram è aperto sulla sua chat con il messaggio scritto: **incolla l'immagine (⌘V) e premi Invio**.")
-                        : L("Telegram opened in the browser with the message written: **paste the picture (⌘V) and send**.",
-                            "Telegram si è aperto nel browser con il messaggio scritto: **incolla l'immagine (⌘V) e invia**."), 14)
+                MC.rich(feedbackText(s), 14)
                     .foregroundStyle(MC.ink).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 Button { NSWorkspace.shared.activateFileViewerSelecting([s.file]) } label: {
@@ -1082,18 +1083,27 @@ struct MinieraCard: View {
                 }
                 .buttonStyle(.plain)
                 .help(s.file.path)
-                Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(s.message, forType: .string)
-                } label: {
-                    MC.text(L("Copy the text", "Copia il testo"), 13).foregroundStyle(MC.muted).underline()
-                }
-                .buttonStyle(.plain)
-                .help(L("If the message is not in the chat: the text goes on the clipboard (the picture is in Downloads)",
-                        "Se il messaggio non è nella chat: il testo va negli appunti (l'immagine è in Download)"))
             }
         } else {
             MC.text(L("The picture could not be drawn: try again.", "Non sono riuscito a disegnare l'immagine: riprova."), 14).foregroundStyle(MC.ink)
+        }
+    }
+
+    private func feedbackText(_ s: MineShare.Sent) -> String {
+        guard s.app else {
+            return L("Telegram opened in the browser on his chat: **paste the picture (⌘V) and send**.",
+                     "Telegram si è aperto nel browser sulla sua chat: **incolla l'immagine (⌘V) e invia**.")
+        }
+        switch paste {
+        case nil:
+            return L("Opening his chat on Telegram and pasting the picture…", "Apro la sua chat su Telegram e incollo l'immagine…")
+        case .done:
+            return L("The picture is in his chat: **press Return** to send it.", "L'immagine è nella sua chat: **premi Invio** per mandarla.")
+        case .needsAccess:
+            return L("His chat is open: **paste the picture (⌘V) and press Return**. To have it pasted for you, give TaskETA Accessibility (System Settings › Privacy & Security › Accessibility).",
+                     "La sua chat è aperta: **incolla l'immagine (⌘V) e premi Invio**. Per fartela incollare da TaskETA, dagli l'Accessibilità (Impostazioni di Sistema › Privacy e sicurezza › Accessibilità).")
+        case .manual:
+            return L("His chat is open: **paste the picture (⌘V) and press Return**.", "La sua chat è aperta: **incolla l'immagine (⌘V) e premi Invio**.")
         }
     }
 
@@ -1595,17 +1605,10 @@ enum MineTest {
         }
         check(Pickaxe.pietra.earned(s) && !Pickaxe.ferro.earned(s), "stone with 1 block, not iron")
         check(WidgetTheme.allCases.map(\.blocks) == [1, 5, 10], "styles by blocks")
-        // «Feedback al Father»: the message, its link to Telegram, the richest pyramid.
-        Loc.testing(.it) {
-            let m = MineShare.message(s)
-            check(m.hasPrefix("Ehi Father") && m.contains("stime buone") && m.contains("blocco di diamante in tutto") && m.contains("postala su X"),
-                  "feedback message: \(m)")
-            check(MineShare.message(MineStats()).contains("Settimana di ferie"), "feedback message with no strokes")
-        }
-        Loc.testing(.en) { check(MineShare.message(s).hasPrefix("Hey Father"), "feedback message in English") }
-        let link = MineShare.chatURL("a+b & c\nd", app: true)?.absoluteString ?? ""
-        check(link == "tg://resolve?domain=matteoikarieth&text=a%2Bb%20%26%20c%0Ad", "feedback link: \(link)")
-        check(MineShare.chatURL("x", app: false)?.absoluteString == "https://t.me/matteoikarieth?text=x", "feedback link on the web")
+        // «Feedback al Father»: the link to his chat, the comment, the meme, the richest pyramid.
+        check(MineShare.chatURL(app: true)?.absoluteString == "tg://resolve?domain=matteoikarieth"
+              && MineShare.chatURL(app: false)?.absoluteString == "https://t.me/matteoikarieth", "feedback link")
+        Loc.testing(.it) { check(MineShare.comment(MineStats.Week(start: Date()), []).hasPrefix("Settimana di ferie"), "feedback comment with no strokes") }
         Loc.testing(.en) {
             check(MineShare.meme(MineStats.Week(start: Date()), []).hasPrefix("Pickaxe on the wall"), "meme with no strokes")
             let slow = [MineStats.Hit(start: 0, real: 2400, estimate: 120, ore: .marcia)]

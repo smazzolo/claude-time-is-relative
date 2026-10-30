@@ -1,11 +1,11 @@
 import AppKit
 import SwiftUI
 
-/// «Feedback al Father»: the week in the mine as a picture and a few lines, sent on Telegram to the
-/// father of task-eta (Matteoikari.eth, @matteoikarieth) from the user's own account, so he can post
-/// the picture on X. The app writes nothing on Telegram by itself: it draws the picture (in Downloads
-/// and on the clipboard), opens Telegram on his chat with the message already written, and the user
-/// pastes the picture and sends. Worked out only on the click: nothing at rest.
+/// «Feedback al Father»: the week in the mine as a picture, sent on Telegram to the father of
+/// task-eta (Matteoikari.eth, @matteoikarieth) from the user's own account, so he can post it on X.
+/// Only the picture, no text (Nick). The app draws it (in Downloads and on the clipboard), opens
+/// Telegram on his chat and pastes it there; the user presses Return. It never sends by itself.
+/// Worked out only on the click: nothing at rest.
 enum MineShare {
     static let telegram = "matteoikarieth"
 
@@ -34,34 +34,6 @@ enum MineShare {
         var best = Ore.diamante
         for ore in Ore.beaconBases where stats.count(ore) / MineStats.perBlock > stats.count(best) / MineStats.perBlock { best = ore }
         return best
-    }
-
-    /// The message: the week in four lines, a comment picked by fixed rules (no AI while the app
-    /// runs), and the picture offered for X.
-    static func message(_ stats: MineStats) -> String {
-        let w = week(stats)
-        let hits = hits(stats, in: w)
-        var lines = [L("Hey Father 👋 my week in the mine with TaskETA (\(w.days)):",
-                       "Ehi Father 👋 la mia settimana in miniera con TaskETA (\(w.days)):")]
-        if w.strokes > 0 {
-            lines.append("⛏️ " + L("\(MineBeacon.strokes(w.strokes)), \(w.percent)% good estimates",
-                                   "\(MineBeacon.strokes(w.strokes)), \(w.percent)% di stime buone")
-                         + (w.lit ? L(": Surry's Beacon lit 🔦", ": Faro di Surry acceso 🔦") : ""))
-            let good = Ore.allCases.filter(\.isGood).compactMap { ore -> String? in
-                let n = w.ores[ore] ?? 0
-                return n > 0 ? ore.pile(n) : nil
-            }
-            let bad = w.strokes - w.good
-            lines.append("💎 " + (good.isEmpty ? L("no good finds", "nessun minerale buono") : good.joined(separator: ", "))
-                         + (bad == 0 ? "" : L(" · \(bad) gone wrong", " · \(bad) \(bad == 1 ? "andato storto" : "andati storti")")))
-            let vein = bestVein(hits)
-            lines.append("🧱 " + L(stats.blocks == 1 ? "1 block of diamond in all" : "\(stats.blocks) blocks of diamond in all",
-                                   stats.blocks == 1 ? "1 blocco di diamante in tutto" : "\(stats.blocks) blocchi di diamante in tutto")
-                         + (vein >= 3 ? L(", best vein: \(vein) in a row", ", filone migliore: \(vein) di fila") : ""))
-        }
-        lines.append(comment(w, hits))
-        lines.append(L("The picture is yours: post it on X if you like 😄", "L'immagine è tua: se ti va, postala su X 😄"))
-        return lines.joined(separator: "\n")
     }
 
     /// One line on how the week went; the first rule that holds wins.
@@ -127,16 +99,9 @@ enum MineShare {
         return "An honest week of mining: some diamonds, some cobwebs, zero creepers."
     }
 
-    /// Strict percent-encoding: a «+» or an «&» in the message must reach Telegram as written.
-    static func encode(_ s: String) -> String {
-        var allowed = CharacterSet.alphanumerics
-        allowed.insert(charactersIn: "-._~")
-        return s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s
-    }
-
-    /// His chat with the draft written: the Telegram app, or Telegram on the web when it is missing.
-    static func chatURL(_ text: String, app: Bool) -> URL? {
-        URL(string: app ? "tg://resolve?domain=\(telegram)&text=\(encode(text))" : "https://t.me/\(telegram)?text=\(encode(text))")
+    /// His chat: the Telegram app, or Telegram on the web when it is missing.
+    static func chatURL(app: Bool) -> URL? {
+        URL(string: app ? "tg://resolve?domain=\(telegram)" : "https://t.me/\(telegram)")
     }
 
     /// The picture, at twice its size: 2400 × 1350, a 16:9 that X shows whole. Always in English,
@@ -152,13 +117,19 @@ enum MineShare {
 
     struct Sent {
         let file: URL
-        let message: String
         let app: Bool
     }
 
-    /// The click: the picture to Downloads and the clipboard, then his chat opens with the message.
+    /// How the picture got into the chat: pasted by the app, or left to the user's ⌘V (no
+    /// Accessibility yet, or Telegram never came to the front).
+    enum Paste { case done, manual, needsAccess }
+
+    static let telegramApps = ["ru.keepcoder.Telegram", "org.telegram.desktop"]
+
+    /// The click: the picture to Downloads and the clipboard, then his chat opens and, once Telegram
+    /// is in front, the picture is pasted into it. The user only presses Return.
     @MainActor
-    static func send(_ stats: MineStats) -> Sent? {
+    static func send(_ stats: MineStats, pasted: @escaping (Paste) -> Void) -> Sent? {
         guard let data = png(stats) else { return nil }
         let day = DateFormatter()
         day.dateFormat = "yyyy-MM-dd"
@@ -169,10 +140,43 @@ enum MineShare {
         let board = NSPasteboard.general
         board.clearContents()
         if let image = NSImage(data: data) { board.writeObjects([image]) }
-        let text = message(stats)
-        let app = chatURL(text, app: true).flatMap { NSWorkspace.shared.urlForApplication(toOpen: $0) } != nil
-        if let url = chatURL(text, app: app) { NSWorkspace.shared.open(url) }
-        return Sent(file: file, message: text, app: app)
+        let app = chatURL(app: true).flatMap { NSWorkspace.shared.urlForApplication(toOpen: $0) } != nil
+        let running = NSWorkspace.shared.runningApplications.contains { telegramApps.contains($0.bundleIdentifier ?? "") }
+        if let url = chatURL(app: app) { NSWorkspace.shared.open(url) }
+        if app { paste(settle: running ? 0.9 : 2.0, done: pasted) } else { pasted(.manual) }
+        return Sent(file: file, app: app)
+    }
+
+    /// ⌘V into Telegram once it is in front and its chat had time to open (up to 8 s for a cold
+    /// start). Posting a key needs Accessibility: without it macOS asks once, and the user pastes.
+    private static func paste(settle: Double, done: @escaping (Paste) -> Void) {
+        let asked = UserDefaults.standard.bool(forKey: "feedbackAskedAccess")
+        let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+        guard AXIsProcessTrustedWithOptions([prompt: !asked] as CFDictionary) else {
+            UserDefaults.standard.set(true, forKey: "feedbackAskedAccess")
+            done(.needsAccess)
+            return
+        }
+        func front() -> Bool { telegramApps.contains(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "") }
+        func wait(_ left: Int) {
+            if front() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + settle) {
+                    guard front() else { done(.manual); return }
+                    let source = CGEventSource(stateID: .hidSystemState)
+                    for down in [true, false] {
+                        let key = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: down)   // V
+                        key?.flags = .maskCommand
+                        key?.post(tap: .cghidEventTap)
+                    }
+                    done(.done)
+                }
+            } else if left > 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { wait(left - 1) }
+            } else {
+                done(.manual)
+            }
+        }
+        wait(32)
     }
 }
 

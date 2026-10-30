@@ -12,7 +12,7 @@ import SwiftUI
 //                                   the short panel, the 69 dots), then exit
 //   TaskETA --dashboard-snapshot FILE.png [--dark]   render the dashboard from the real index, then exit
 //   TaskETA --share-snapshot FILE.png [--sample]   the «Feedback al Father» picture from the real index (or
-//                                   the sample mine), and its message on stdout; nothing sent, then exit
+//                                   the sample mine); nothing sent, then exit
 //   TaskETA --switch-snapshot BASE   the panel in a window, in English then after a live switch to Italian
 //                                   (BASE-en.png, BASE-it.png; nothing saved), then exit
 //   TASKETA_LANG=en|it TaskETA …    any run in that language, without touching the saved choice
@@ -652,7 +652,6 @@ if let i = args.firstIndex(of: "--share-snapshot"), i + 1 < args.count {
     _ = NSApplication.shared
     let ok = MainActor.assumeIsolated { () -> Bool in
         let stats = args.contains("--sample") ? MineStats.sample() : MineStats(PastTask.load(from: TaskStore.indexURL))
-        print(MineShare.message(stats))
         guard let png = MineShare.png(stats) else { return false }
         return (try? png.write(to: URL(fileURLWithPath: args[i + 1]))) != nil
     }
