@@ -3091,6 +3091,18 @@ def turn_state(path, since, tail=256 * 1024):
     return interrupted, last
 
 
+def typed_mid_task(data):
+    """Typed while Claude is still working (no Stop since the task began, no interrupt, Claude
+    active in the last STALE_TURN_S): the index keeps it in the same task, so do the widget and
+    the hook (no new ⏱ line)."""
+    session = data.get("session_id")
+    old = read_live(live_path(session)) if session else None
+    if not (old and old.get("status") == "running" and isinstance(old.get("start_ts"), NUM)):
+        return False
+    interrupted, last = turn_state(data.get("transcript_path"), old["start_ts"])
+    return bool(not interrupted and last and time.time() - last < STALE_TURN_S)
+
+
 def live_start(data, prompt, info, combo):
     """hook-prompt: the session's new task, running. A finished task before it is kept
     under its own name, so the widget can still show it. `prompt` is already redacted."""
@@ -3098,14 +3110,10 @@ def live_start(data, prompt, info, combo):
     if not session:
         return
     clear_input(session)
+    if typed_mid_task(data):
+        return
     path = live_path(session)
     old = read_live(path)
-    if old and old.get("status") == "running" and isinstance(old.get("start_ts"), NUM):
-        # Typed while Claude is still working (no Stop since the task began, no interrupt, Claude
-        # active in the last STALE_TURN_S): the index keeps it in the same task, so does the widget.
-        interrupted, last = turn_state(data.get("transcript_path"), old["start_ts"])
-        if not interrupted and last and time.time() - last < STALE_TURN_S:
-            return
     if old and old.get("status") in ("done", "background") and isinstance(old.get("start_ts"), NUM):
         if old["status"] == "background":
             # A new prompt while jobs still run: the index gives their time to the new task.
@@ -3389,6 +3397,20 @@ def cmd_hook_prompt():
         return
     prompt = spawn_prompt(raw) or clean_prompt(raw)
     if not prompt:
+        return
+    try:
+        mid = not os.path.exists(LIVE_OFF) and typed_mid_task(data)
+    except Exception:
+        mid = False
+    if mid:
+        # A message added while Claude works: the same task, its first ⏱ line stands (the app
+        # fires this hook again for each one, 5-6 times in one task on 31/10/2026).
+        quietly(clear_input, data.get("session_id"))
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext":
+            "[task-eta] This message was added while you were still working on the task of an earlier "
+            "prompt: same task, so no new ⏱ estimate line (the one given at its start stands). When the "
+            "task is done, run `%s elapsed` as the last tool call and end with the line it prints."
+            % protocol_command()}}))
         return
     combo = session_combo(data.get("transcript_path"))
     source = "this session's last reply"

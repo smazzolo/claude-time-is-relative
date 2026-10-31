@@ -223,5 +223,48 @@ class Estimates(unittest.TestCase):
         self.assertIn("likely 30 s to 2 min:", out)
 
 
+class MidTask(unittest.TestCase):
+    """A message typed while Claude still works: the same task, no new ⏱ line (31/10/2026)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = self.tmp.name
+        now = time.time()
+        self.path = os.path.join(self.home, "t.jsonl")
+        recs = [{"type": "summary"},
+                {"type": "user", "timestamp": iso(now - 120), "message": {"role": "user", "content": "send the mail"}},
+                {"type": "assistant", "timestamp": iso(now - 5),
+                 "message": {"role": "assistant", "content": [{"type": "text", "text": "working"}]}}]
+        with open(self.path, "w") as fh:
+            fh.write("\n".join(json.dumps(r) for r in recs) + "\n")
+        self.live = os.path.join(self.home, ".claude", "task-eta", "live")
+        os.makedirs(self.live)
+        self.start = round(now - 120, 3)
+
+    def tearDown(self):
+        remove_tmp(self.tmp)
+
+    def prompt(self, status):
+        with open(os.path.join(self.live, "m.json"), "w") as fh:
+            json.dump({"version": 1, "session": "m", "status": status, "start_ts": self.start}, fh)
+        res = run(["hook-prompt"], self.home, stdin=json.dumps({"prompt": "also cc Luca", "session_id": "m",
+                                                                 "transcript_path": self.path}))
+        with open(os.path.join(self.live, "m.json")) as fh:
+            # no index here, so a new task gets no history block at all
+            block = json.loads(res.stdout)["hookSpecificOutput"]["additionalContext"] if res.stdout.strip() else ""
+            return block, json.load(fh)
+
+    def test_typed_while_working_keeps_the_task_and_asks_no_new_line(self):
+        block, live = self.prompt("running")
+        self.assertIn("same task", block)
+        self.assertNotIn("⏱ Estimated time", block)
+        self.assertEqual(live["start_ts"], self.start)
+
+    def test_after_the_stop_it_is_a_new_task(self):
+        block, live = self.prompt("done")
+        self.assertNotIn("same task", block)
+        self.assertGreater(live["start_ts"], self.start)
+
+
 if __name__ == "__main__":
     unittest.main()
