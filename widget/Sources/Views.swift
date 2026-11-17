@@ -718,6 +718,9 @@ struct SettingsMenu: View {
             Section(L("Where to see it", "Dove vederli")) {
                 Toggle(L("Panel on the desktop", "Pannello sul desktop"), isOn: $prefs.panelVisible)
                 Toggle(L("Open the list by resting on the icon", "Apri la lista passando sul simbolo"), isOn: $prefs.hoverOpen)
+                Picker(L("Menu bar icon", "Simbolo nella barra"), selection: $prefs.barStyle) {
+                    ForEach(BarStyle.allCases) { Text($0.label).tag($0) }
+                }
             }
             Section(L("Notifications", "Avvisi")) {
                 Picker(L("Notifications", "Avvisi"), selection: $prefs.notifyMode) {

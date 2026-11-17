@@ -2,11 +2,20 @@
 
 Lista viva di tutto quello che entra nel prossimo push, aggiornata man mano.
 
-**Dove siamo:** branch `starcks`, v2.7 committata col tag `yako-v2.7` (24 ottobre, sera). Sul repo privato `yako` (il remote del fork) ci sono v2.6, v2.7, la pulizia e i documenti dopo (`yako/starcks` a `5d0e0ef`, 25/10). La v2.8 (la miniera) non è ancora committata.
+**Dove siamo (17/11/2026):** branch `starcks`, pushato su `yako` il 17/11 col commit «Bordo colorato» (sopra `8e4db48`). In uso c'è la v3 «Yako's Mode» (tag `yako-v3`) più «Feedback al Father» (30/10, `8cb93b9` e `bbf123b`), il fix dell'hook per i messaggi a metà task (`8e4db48`, 31/10) e lo stile «Bordo colorato» della barra dei menu (14/11, build installata il 14/11 alle 01:22). Su `yako` sono già arrivati tutti; il prossimo push parte da qui.
 
-**Regola:** il push va solo su `yako`, mai su `origin`, che è il repo originale di Dino.
+**Regola:** il push va solo su `yako`, mai su `origin`, che è il repo originale di Dino. Su Dino c'è solo la PR in bozza «Yako's Mode» (fork pubblico, un commit solo con la v3): resta in bozza.
 
-## Per ripartire (sessione "Widget tempo del prompt", 24/10 18:50)
+## Per ripartire (17/11/2026)
+
+- **Stato:** come sopra. Il dettaglio di ogni versione è in `YAKO.md`. La storia delle sessioni è nella memoria `task-eta-widget-fork.md` del progetto `~/Downloads/claude-time-is-relative`: le sessioni su TaskETA si aprono in quella cartella.
+- **Ultimo arrivato, «Bordo colorato» (14/11):** il simbolo nella barra dei menu adesso di default è vuoto, con solo il bordo nel colore del ritmo, alto come le icone e l'orologio della barra (21 px), con il testo bianco o nero secondo la barra chiara o scura. In Impostazioni → «Dove vederli» → «Simbolo nella barra» si torna alla versione «Tutta piena». Le feste restano sempre piene. Codice: `BarStyle` in `widget/Sources/Prefs.swift`, `MenuBarBox` in `StatusItem.swift`.
+- **Chi aspetta cosa (Nick):**
+  - provare «Feedback al Father» dalla dashboard: la prima volta macOS chiede l'Accessibilità per TaskETA, che con la firma ad-hoc va ridata dopo ogni build. Il clic vero su Telegram non è stato provato;
+  - la vecchia routine `tasketa-analisi-settimana` è in pausa: va tolta dall'app (Programmati). Quella nuova, `tasketa-analisi-lunedi`, gira già da questa cartella.
+- **Le sezioni qui sotto** sono la traccia fino al 25/10 (dalla v2.6 alla 2.8.1), tenute come storico. Le decisioni aperte del 24/10 (Live Activity, routine del gioco, le tre scelte del campo) non risultano chiuse per iscritto.
+
+## Per ripartire, versione del 24/10 (storico: sessione "Widget tempo del prompt", 24/10 18:50)
 
 Chi riprende da qui trova tutto in questo file e nella memoria `task-eta-widget-fork.md`.
 

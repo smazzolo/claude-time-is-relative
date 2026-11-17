@@ -12,6 +12,8 @@ final class StatusController: NSObject, NSPopoverDelegate {
     private let store: TaskStore
     private let prefs: Prefs
     private var subscription: AnyCancellable?
+    private var styleSubscription: AnyCancellable?
+    private var appearanceObservation: NSKeyValueObservation?
     private var shownBox: MenuBarBox?
     private var hoverTimer: Timer?
     private var leaveTimer: Timer?
@@ -50,6 +52,13 @@ final class StatusController: NSObject, NSPopoverDelegate {
             self.popover.performClose(nil)
         }
         subscription = store.objectWillChange.sink { [weak self] _ in
+            DispatchQueue.main.async { self?.refresh() }
+        }
+        styleSubscription = prefs.$barStyle.dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.refresh() }
+        }
+        // The bar turns light or dark with the wallpaper: the empty box follows it.
+        appearanceObservation = item.button?.observe(\.effectiveAppearance) { [weak self] _, _ in
             DispatchQueue.main.async { self?.refresh() }
         }
         NotificationCenter.default.addObserver(forName: Loc.changed, object: nil, queue: .main) { [weak self] _ in
@@ -196,6 +205,8 @@ final class StatusController: NSObject, NSPopoverDelegate {
             box = MenuBarBox(segments: [.init(symbol: "", text: text)],
                              pace: nil, waiting: false, idle: false, outcome: party.outcome)
         }
+        box.style = prefs.barStyle
+        box.dark = button.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         if box != shownBox {
             shownBox = box
             button.image = box.image()
@@ -231,6 +242,12 @@ struct MenuBarBox: Equatable {
     var idle: Bool
     /// A celebration: the box takes the outcome's colours.
     var outcome: Outcome? = nil
+    /// Empty with a coloured border, or full. A celebration is always full: a sticker for a few seconds.
+    var style: BarStyle = .outline
+    /// The menu bar is dark: the empty box writes in white.
+    var dark = false
+
+    private var solid: Bool { style == .filled || outcome != nil }
 
     private var colors: (NSColor, NSColor) {
         if let outcome { return (NSColor(outcome.palette[0]), NSColor(outcome.palette[1 % outcome.palette.count])) }
@@ -247,32 +264,48 @@ struct MenuBarBox: Equatable {
     /// The symbols, made once: looking them up every second was most of the item's cost.
     private static var symbols: [String: NSImage] = [:]
 
-    private var ink: NSColor { pace == .yellow && !waiting ? NSColor.black.withAlphaComponent(0.8) : .white }
+    private var ink: NSColor {
+        if !solid { return (dark ? NSColor.white : NSColor.black).withAlphaComponent(0.85) }
+        return pace == .yellow && !waiting ? NSColor.black.withAlphaComponent(0.8) : .white
+    }
+    private var inkKey: String { !solid ? (dark ? "w85" : "k85") : (ink == .white ? "w" : "k") }
 
     func image() -> NSImage {
-        let height: CGFloat = 18
-        let font = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .bold)
+        // As tall as the bar's own icons and its clock.
+        let height: CGFloat = 21
+        let solid = self.solid, ink = self.ink
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: solid ? .bold : .semibold)
         let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: ink]
-        let config = NSImage.SymbolConfiguration(pointSize: 9, weight: .heavy)
+        let config = NSImage.SymbolConfiguration(pointSize: 10.5, weight: solid ? .heavy : .bold)
             .applying(NSImage.SymbolConfiguration(paletteColors: [ink]))
         let parts = segments.map { seg -> (NSImage?, NSAttributedString) in
-            let key = "\(seg.symbol)|\(ink == .white)"
+            let key = "\(seg.symbol)|\(inkKey)"
             if MenuBarBox.symbols[key] == nil {
                 MenuBarBox.symbols[key] = NSImage(systemSymbolName: seg.symbol, accessibilityDescription: nil)?
                     .withSymbolConfiguration(config)
             }
             return (MenuBarBox.symbols[key], NSAttributedString(string: seg.text, attributes: attrs))
         }
-        let pad: CGFloat = 8, iconGap: CGFloat = 3, segmentGap: CGFloat = 9
+        let pad: CGFloat = 9, iconGap: CGFloat = 3.5, segmentGap: CGFloat = 10
         var width = pad * 2 + segmentGap * CGFloat(max(0, parts.count - 1))
         for (icon, text) in parts { width += (icon?.size.width ?? 0) + iconGap + ceil(text.size().width) }
         let (light, deep) = colors
+        let idle = self.idle
         let image = NSImage(size: NSSize(width: ceil(width), height: height), flipped: false) { rect in
-            let shape = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: height / 2, yRadius: height / 2)
-            NSGradient(starting: light, ending: deep)?.draw(in: shape, angle: 0)
-            // Light from above, as on the bars.
-            NSGradient(starting: NSColor.white.withAlphaComponent(0.35), ending: NSColor.white.withAlphaComponent(0))?
-                .draw(in: shape, angle: -90)
+            if solid {
+                let shape = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: height / 2, yRadius: height / 2)
+                NSGradient(starting: light, ending: deep)?.draw(in: shape, angle: 0)
+                // Light from above, as on the bars.
+                NSGradient(starting: NSColor.white.withAlphaComponent(0.35), ending: NSColor.white.withAlphaComponent(0))?
+                    .draw(in: shape, angle: -90)
+            } else {
+                // Empty: only the border says how things go, in the ink of the bar when nothing runs.
+                let inset = rect.insetBy(dx: 1, dy: 1)
+                let ring = NSBezierPath(roundedRect: inset, xRadius: inset.height / 2, yRadius: inset.height / 2)
+                ring.lineWidth = 1.5
+                (idle ? ink : deep).setStroke()
+                ring.stroke()
+            }
             var x = pad
             for (icon, text) in parts {
                 if let icon {

@@ -1418,6 +1418,9 @@ struct SettingsView: View {
             Section(L("Where to see it", "Dove vederli")) {
                 Toggle(L("Panel on the desktop", "Pannello sul desktop"), isOn: $prefs.panelVisible)
                 Toggle(L("Short panel, counts only", "Pannello corto, solo i conteggi"), isOn: $store.compact)
+                Picker(L("Menu bar icon", "Simbolo nella barra"), selection: $prefs.barStyle) {
+                    ForEach(BarStyle.allCases) { Text($0.label).tag($0) }
+                }
                 Toggle(L("Open the list by hovering the icon", "Apri la lista passando sul simbolo"), isOn: $prefs.hoverOpen)
                 Toggle(L("Button in the Touch Bar", "Pulsante nella Touch Bar"), isOn: $prefs.touchBarOn)
                 Toggle(L("Click by hovering with the pointer", "Clic restando sopra con il puntatore"), isOn: $prefs.dwellClick)

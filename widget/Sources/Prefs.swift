@@ -39,7 +39,28 @@ enum NotifyMode: String, CaseIterable, Identifiable {
     }
 }
 
+/// How the menu bar item is drawn.
+enum BarStyle: String, CaseIterable, Identifiable {
+    /// Empty, the colour of the pace on the border only: it sits with the bar's own icons.
+    case outline
+    /// The coloured box, full.
+    case filled
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .outline: return L("Coloured border", "Bordo colorato")
+        case .filled: return L("Filled", "Tutta piena")
+        }
+    }
+}
+
 final class Prefs: ObservableObject {
+    /// The menu bar item: empty with a coloured border (the default), or the full coloured box.
+    @Published var barStyle: BarStyle {
+        didSet { UserDefaults.standard.set(barStyle.rawValue, forKey: "barStyle") }
+    }
     @Published var panelVisible: Bool {
         didSet {
             UserDefaults.standard.set(panelVisible, forKey: "panelVisible")
@@ -100,6 +121,7 @@ final class Prefs: ObservableObject {
     init() {
         let defaults = UserDefaults.standard
         panelVisible = defaults.object(forKey: "panelVisible") as? Bool ?? false
+        barStyle = defaults.string(forKey: "barStyle").flatMap(BarStyle.init(rawValue:)) ?? .outline
         hoverOpen = defaults.object(forKey: "hoverOpen") as? Bool ?? true
         notifyDone = defaults.object(forKey: "notifyDone") as? Bool ?? true
         notifyWaiting = defaults.object(forKey: "notifyWaiting") as? Bool ?? true
