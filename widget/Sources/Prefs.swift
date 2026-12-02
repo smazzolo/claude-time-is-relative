@@ -39,6 +39,13 @@ enum NotifyMode: String, CaseIterable, Identifiable {
     }
 }
 
+/// The light mode: the menu bar item only, black and white, counted every 10 seconds, the timer in
+/// minutes, no stickers. On with `defaults write io.github.matteoikarieth96.TaskETA lite -bool true`,
+/// off with `false`; read at launch.
+enum Lite {
+    static let on = UserDefaults.standard.bool(forKey: "lite")
+}
+
 /// How the menu bar item is drawn.
 enum BarStyle: String, CaseIterable, Identifiable {
     /// Empty, the colour of the pace on the border only: it sits with the bar's own icons.

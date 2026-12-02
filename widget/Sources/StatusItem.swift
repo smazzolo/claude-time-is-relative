@@ -188,7 +188,10 @@ final class StatusController: NSObject, NSPopoverDelegate {
         if waiting > 0 { segments.append(.init(symbol: "hand.raised.fill", text: "\(waiting)")) }
         segments.append(.init(symbol: "play.fill", text: "\(running.count)"))
         segments.append(.init(symbol: "checkmark", text: "\(done)"))
-        if let longest { segments.append(.init(symbol: "timer", text: clock(longest.elapsed(at: now)))) }
+        if let longest {
+            let t = longest.elapsed(at: now)
+            segments.append(.init(symbol: "timer", text: Lite.on ? "\(Int(t / 60))m" : clock(t)))
+        }
 
         // The colour says how things go: orange when a task waits for you, else the pace of the
         // longest running task, grey when nothing runs.
@@ -197,7 +200,9 @@ final class StatusController: NSObject, NSPopoverDelegate {
         // A task has just finished: for a few seconds the box is its sticker, in its colours. The
         // menu bar is the one place always in sight; the row's animation needs the list open.
         let wallTime = Date().timeIntervalSince1970
-        if let party = store.celebrations.values.filter({ wallTime - $0.start < Celebration.duration + 0.5 })
+        if Lite.on { // black and white, no stickers
+            box = MenuBarBox(segments: segments, pace: nil, waiting: false, idle: true)
+        } else if let party = store.celebrations.values.filter({ wallTime - $0.start < Celebration.duration + 0.5 })
             .max(by: { $0.start < $1.start }) {
             let text = GameMood.current == .miniera
                 ? party.ore.map { $0.short + "  " + party.oreDetail } ?? party.outcome.stamp + "  " + party.detail
@@ -205,7 +210,7 @@ final class StatusController: NSObject, NSPopoverDelegate {
             box = MenuBarBox(segments: [.init(symbol: "", text: text)],
                              pace: nil, waiting: false, idle: false, outcome: party.outcome)
         }
-        box.style = prefs.barStyle
+        box.style = Lite.on ? .outline : prefs.barStyle
         box.dark = button.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         if box != shownBox {
             shownBox = box

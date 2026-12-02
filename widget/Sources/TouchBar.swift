@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 
 // TaskETA in the Touch Bar, to the spec of an outside design review.
 //
@@ -83,6 +84,7 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
     private var panel: NSTouchBar?
     private var panelView: TouchBarPanelView?
     private var timer: Timer?
+    private var follow: AnyCancellable? // light mode: redrawn when the store changes, not every second
     private var lastTouch: Double = 0
     /// Finished sessions opened from the Touch Bar: no longer "your move".
     private var seen: Set<String> = []
@@ -128,7 +130,12 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
         PrivateTouchBar.setInControlStrip(Self.trayID, true)
         lastPresence = store.now
         update()
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.update() } }
+        if Lite.on {
+            follow = store.objectWillChange.sink { [weak self] _ in
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.update() } }
+            }
+        }
+        let timer = Timer(timeInterval: Lite.on ? 60 : 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.update() } }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
         watchControlStrip()

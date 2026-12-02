@@ -297,6 +297,11 @@ final class TaskStore: ObservableObject {
 
     let dir: URL
     private var timer: Timer?
+    /// Light mode: the live folder tells us when a hook writes, instead of being looked at.
+    private var dirSource: DispatchSourceFileSystemObject?
+    private var reloadPending = false
+    /// Light mode: sessions a scan of the app's titles did not find (CLI sessions): not looked for again.
+    private var titleMisses: Set<String> = []
     private var ticks = 0
     private let demo: Bool
     private var declaredFound: [String: DeclaredLine] = [:]  // task key -> Claude's ⏱ line
@@ -365,14 +370,45 @@ final class TaskStore: ObservableObject {
     func start() {
         guard !demo, timer == nil else { return }
         reload()
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
+        if Lite.on { watchDir() }
+        // Light mode: once a minute for the timer's minutes when the folder is watched, else every 10 s.
+        let interval: TimeInterval = Lite.on ? (dirSource != nil ? 60 : 10) : 1
+        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in self?.tick() }
+        if Lite.on { timer.tolerance = 3 } // the system may group the wake-ups
         RunLoop.main.add(timer, forMode: .common) // keeps ticking while a menu or popover is open
         self.timer = timer
+    }
+
+    /// Light mode: a hook wrote in the live folder (a task started, finished, waits for you).
+    /// Two seconds to let the burst of writes settle (hooks write at every tool call), then one reload.
+    private func watchDir() {
+        let fd = open(dir.path, O_EVTONLY)
+        guard fd >= 0 else { return }
+        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .delete],
+                                                               queue: .main)
+        source.setEventHandler { [weak self] in
+            guard let self, !self.reloadPending else { return }
+            self.reloadPending = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                guard let self else { return }
+                self.reloadPending = false
+                self.reload()
+                self.now = Date().timeIntervalSince1970
+            }
+        }
+        source.setCancelHandler { close(fd) }
+        source.resume()
+        dirSource = source
     }
 
     /// The clock moves every second only while a task runs (its time is on screen); otherwise every
     /// 15 seconds is enough, for finished tasks to leave the list after an hour.
     private func tick() {
+        if Lite.on { // one look every 10 seconds
+            reload()
+            now = Date().timeIntervalSince1970
+            return
+        }
         ticks += 1
         if ticks % 2 == 0 { reload() }
         let running = items.contains { $0.state == .running || $0.state == .background }
@@ -388,7 +424,8 @@ final class TaskStore: ObservableObject {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         let now = Date().timeIntervalSince1970
-        if now - titlesReadAt > 10 { readTitles(); titlesReadAt = now }
+        // The chat titles: 561 files to look at on this Mac, every 2 minutes in the light mode.
+        if !Lite.on, now - titlesReadAt > 10 { readTitles(); titlesReadAt = now }
         var out: [TaskItem] = []
         var seenFiles: Set<String> = []
         defer { decodedFiles = decodedFiles.filter { seenFiles.contains($0.key) } }
@@ -437,6 +474,24 @@ final class TaskStore: ObservableObject {
                 item.declaredKind = line.kind
             }
             out.append(item)
+        }
+        // Light mode: the app's 561 session files are looked at only when a task has no title yet
+        // (at most every 30 s), and every 10 minutes for renamed chats.
+        if Lite.on {
+            let missing = out.contains { $0.title == nil && ($0.data.session.map { !titleMisses.contains($0) } ?? false) }
+            if (missing && now - titlesReadAt > 30) || now - titlesReadAt > 600 {
+                readTitles()
+                titlesReadAt = now
+                for i in out.indices {
+                    guard let session = out[i].data.session else { continue }
+                    if let app = titles[session] {
+                        out[i].title = app.title
+                        out[i].appSession = app.id
+                    } else {
+                        titleMisses.insert(session)
+                    }
+                }
+            }
         }
         items = out
         updateCelebrations(out, now: now)

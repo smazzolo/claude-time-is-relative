@@ -117,7 +117,7 @@ final class Loc: ObservableObject, @unchecked Sendable {
     func start() {
         if Loc.forced == nil { save(choice) }
         stamp = Loc.modified()
-        timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: Lite.on ? 60 : 5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.followFile() }
         }
         timer?.tolerance = 2
